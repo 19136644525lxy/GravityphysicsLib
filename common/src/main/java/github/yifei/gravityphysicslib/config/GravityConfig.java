@@ -38,8 +38,30 @@ public final class GravityConfig {
             int cacheTtlTicks,
             double zeroGravityLift,
             double terminalVelocity,
-            double zeroGravityThrust
+            double zeroGravityThrust,
+            boolean zeroGravityMobWander
     ) {
+        /** Backwards-compatible constructor used by older callers and tests. */
+        public Settings(boolean autoActivateForDependents,
+                        double defaultFactor,
+                        DragMode dragMode,
+                        JumpMode jumpMode,
+                        FallDamageMode fallDamageMode,
+                        boolean chunkSkipEnabled,
+                        double highSpeedThreshold,
+                        double stopSpeedThreshold,
+                        int stopTicks,
+                        boolean persistentEntityStates,
+                        int cacheTtlTicks,
+                        double zeroGravityLift,
+                        double terminalVelocity,
+                        double zeroGravityThrust) {
+            this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
+                    chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
+                    persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
+                    zeroGravityThrust, true);
+        }
+
         /** Backwards-compatible constructor used by older callers and tests. */
         public Settings(boolean autoActivateForDependents,
                         double defaultFactor,
@@ -55,7 +77,7 @@ public final class GravityConfig {
                         double zeroGravityLift) {
             this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
-                    persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05);
+                    persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05, true);
         }
     }
 
@@ -83,6 +105,7 @@ public final class GravityConfig {
         public double zeroGravityLift = 0.05;
         public double terminalVelocity = 0.0;
         public double zeroGravityThrust = 0.05;
+        public boolean zeroGravityMobWander = true;
         public Map<String, PresetData> presets = new LinkedHashMap<>();
     }
 
@@ -153,7 +176,8 @@ public final class GravityConfig {
                 Math.clamp(data.cacheTtlTicks, 0, 1200),
                 lift,
                 terminal,
-                thrust
+                thrust,
+                data.zeroGravityMobWander
         );
     }
 

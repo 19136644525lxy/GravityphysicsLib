@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -53,6 +54,8 @@ public final class GravityManager implements GravityService {
     private static final int SCAN_INTERVAL = 20;
     private static final int SYNC_INTERVAL = 10;
     private static final double SYNC_RADIUS_SQR = 512.0 * 512.0;
+    private static final double ZERO_GRAVITY_MAX_SPEED = 0.8;
+    private static final double ZERO_GRAVITY_MOB_MAX_SPEED = 0.35;
     // addTicketWithRadius uses level = FULL(33) - radius. Radius 2 therefore
     // gives level 31 (ENTITY_TICKING) at the player's chunk and a local 5x5
     // chunk bubble, instead of loading the full view distance while skipping.
@@ -676,7 +679,8 @@ public final class GravityManager implements GravityService {
         }
         boolean jump = entity.isJumping();
         boolean shift = entity.isShiftKeyDown();
-        if (input.x == 0.0 && input.z == 0.0 && !jump && !shift) {
+        boolean hasInput = input.x != 0.0 || input.z != 0.0 || jump || shift;
+        if (!hasInput) {
             return false;
         }
         double thrust = GravityConfig.get().zeroGravityThrust();
@@ -693,13 +697,49 @@ public final class GravityManager implements GravityService {
             acceleration = acceleration.add(0.0, vertical * thrust, 0.0);
         }
         Vec3 movement = entity.getDeltaMovement().add(acceleration);
-        double maxSpeed = 0.8;
+        double maxSpeed = entity instanceof Mob
+                ? ZERO_GRAVITY_MOB_MAX_SPEED : ZERO_GRAVITY_MAX_SPEED;
         if (movement.lengthSqr() > maxSpeed * maxSpeed) {
             movement = movement.normalize().scale(maxSpeed);
         }
         entity.setDeltaMovement(movement);
         entity.move(MoverType.SELF, movement);
         return true;
+    }
+
+    /** Server-side idle drift for mobs whose own AI supplies no movement input. */
+    public void applyZeroGravityMobDrift(LivingEntity entity) {
+        if (!(entity instanceof Mob mob) || mob.level().isClientSide() || !mob.isAlive()
+                || mob.isNoAi() || mob.isNoGravity() || mob.isPassenger() || mob.isSpectator()
+                || mob.isFallFlying() || mob.isInWater() || mob.isInLava()
+                || !isZeroGravity(mob) || !GravityConfig.get().zeroGravityMobWander()) {
+            return;
+        }
+        if (mob.xxa != 0.0F || mob.zza != 0.0F || mob.isJumping() || mob.isShiftKeyDown()) {
+            return;
+        }
+        double thrust = GravityConfig.get().zeroGravityThrust();
+        if (thrust <= 0.0) {
+            return;
+        }
+        UUID uuid = mob.getUUID();
+        ZeroGravityMobWander.Impulse impulse = ZeroGravityMobWander.impulse(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(),
+                mob.tickCount, thrust);
+        if (impulse == null) {
+            return;
+        }
+        double maxSpeed = ZERO_GRAVITY_MOB_MAX_SPEED;
+        Vec3 current = mob.getDeltaMovement();
+        if (current.lengthSqr() >= maxSpeed * maxSpeed) {
+            return;
+        }
+        Vec3 movement = current.add(impulse.x(), impulse.y(), impulse.z());
+        if (movement.lengthSqr() > maxSpeed * maxSpeed) {
+            movement = movement.normalize().scale(maxSpeed);
+        }
+        mob.setDeltaMovement(movement);
+        mob.move(MoverType.SELF, movement);
     }
 
     /** Called by the S2C receiver after it is queued onto the client main thread. */

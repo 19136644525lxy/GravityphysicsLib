@@ -24,4 +24,10 @@ public abstract class LivingEntityMixin {
             ci.cancel();
         }
     }
+
+    @Inject(method = "aiStep", at = @At("TAIL"))
+    private void gravityphysicslib$zeroGravityMobDrift(CallbackInfo ci) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        GravityManager.INSTANCE.applyZeroGravityMobDrift(self);
+    }
 }

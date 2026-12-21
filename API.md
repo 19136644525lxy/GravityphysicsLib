@@ -409,8 +409,9 @@ gravity.setEntityState(entity, moon, 20);
 - 客户端和服务端使用同一判断；活体通过 `GRAVITY` 属性判断是否为零重力，非活体通过服务端/客户端同步的重力值判断。
 - 如果全局 `dragMode=VANILLA`，离地后速度会衰减并可能在空中悬停。
 - 新生成的实体/新掉落物不会继承实体级 `state`，请用默认层实现“之后的实体也失重”。
-- **零重力自由移动**：活体在零重力下且不在旁观、乘客、睡眠、鞘翅滑翔、水/熔岩、创造飞行状态时，若存在移动输入（玩家的 WASD + Space/Shift，或生物 AI 产生的 `xxa`/`zza`/跳跃/潜行输入），会把移动输入转换成沿视线方向的三维推力：W/S 沿视线前后、A/D 按 yaw 左右、Space 向上、Shift 向下。推力系数为全局配置 `zeroGravityThrust`（默认 0.05），速度上限 0.8 格/tick；没有输入时保留原版零重力漂移。该逻辑在 `LivingEntity.travel` 开头以 Mixin 拦截，客户端与服务端使用同一套公式。
-- 当前实现是**三维平移推力**，不控制身体滚转/俯仰；生物仅复用自身已有输入，不会主动生成新的三维寻路或飞行 AI。
+- **零重力自由移动**：活体在零重力下且不在旁观、乘客、睡眠、鞘翅滑翔、水/熔岩、创造飞行状态时，若存在移动输入（玩家的 WASD + Space/Shift，或生物 AI 产生的 `xxa`/`zza`/跳跃/潜行输入），会把移动输入转换成沿视线方向的三维推力：W/S 沿视线前后、A/D 按 yaw 左右、Space 向上、Shift 向下。推力系数为全局配置 `zeroGravityThrust`（默认 0.05），玩家速度上限 0.8 格/tick，AI 驱动下的生物上限 0.35 格/tick。该逻辑在 `LivingEntity.travel` 开头以 Mixin 拦截，客户端与服务端使用同一套公式。
+- **生物自主漂移**：服务端存活 `Mob` 在零重力下没有移动输入、非 `NoAI` 且配置 `zeroGravityMobWander=true`（默认）时，会按实体 UUID 与 `tickCount` 确定性地每 80 tick 获得一次小幅三维冲量（水平随机方向、垂直分量上限 0.35，冲量大小约为 `zeroGravityThrust` 的 0.4–0.8 倍），自主漂移最大速度 0.3 格/tick，不需要保存每实体状态。该逻辑在 `LivingEntity.aiStep` 末尾执行，因此重写了 `travel` 的生物（如恶魂）同样生效。玩家无输入时仍保持原版零重力漂移；`NoAI`、`NoGravity`、旁观、乘客、睡眠、鞘翅、水/熔岩中的生物不参与自主漂移。
+- 当前实现是**三维平移推力**，不控制身体滚转/俯仰；生物不会获得完整的三维寻路或飞行 AI，自主漂移只是无输入时的活动补充。
 
 ### 10.3 终端速度
 
@@ -439,6 +440,7 @@ gravity.setEntityState(entity, moon, 20);
 | `zeroGravityLift` | `0.05` | 失重落地时自动离地的最小向上速度（格/tick），范围 `[0, 1]`；`0` 关闭 |
 | `terminalVelocity` | `0.0` | 全局最大下落速度（blocks/tick），范围 `0`–`1000`；`0` 表示禁用 |
 | `zeroGravityThrust` | `0.05` | 零重力下活体三维推力系数（blocks/tick²），范围 `[0, 1]`；`0` 关闭自由移动推力 |
+| `zeroGravityMobWander` | `true` | 零重力下无移动输入的服务端 `Mob` 是否周期性自主漂移；`false` 时仅保留自由漂浮与原有 AI 输入 |
 | `presets` | `{}` | 自定义/覆盖预设表，键为 id，值为含 `factor` 及可选 `dragMode`/`jumpMode`/`fallDamageMode`/`terminalVelocity` 的对象 |
 
 配置说明：
