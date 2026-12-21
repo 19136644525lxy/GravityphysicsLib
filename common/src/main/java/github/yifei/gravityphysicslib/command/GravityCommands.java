@@ -52,28 +52,22 @@ public final class GravityCommands {
                         .then(Commands.argument("targets", EntityArgument.entities())
                                 .then(Commands.literal("preset")
                                         .then(Commands.argument("name", StringArgument.word())
-                                                .executes(context -> applyPreset(context, 0, false))
+                                                .executes(context -> applyPreset(context, 0, null))
                                                 .then(Commands.literal("options")
-                                                        .then(Commands.argument("options", StringArgument.word())
-                                                                .executes(context -> applyPreset(context, 0, true))
-                                                                .then(Commands.argument("priority", IntegerArgument.integer())
-                                                                        .executes(context -> applyPreset(context,
-                                                                                IntegerArgument.getInteger(context, "priority"), true)))))
+                                                        .then(Commands.argument("options", StringArgument.greedyString())
+                                                                .executes(GravityCommands::applyPresetWithOptions)))
                                                 .then(Commands.argument("priority", IntegerArgument.integer())
                                                         .executes(context -> applyPreset(context,
-                                                                IntegerArgument.getInteger(context, "priority"), false)))))
+                                                                IntegerArgument.getInteger(context, "priority"), null)))))
                                 .then(Commands.literal("custom")
                                         .then(Commands.argument("factor", DoubleArgument.doubleArg(0.0, 40.0))
-                                                .executes(context -> applyCustom(context, 0, false))
+                                                .executes(context -> applyCustom(context, 0, null))
                                                 .then(Commands.literal("options")
-                                                        .then(Commands.argument("options", StringArgument.word())
-                                                                .executes(context -> applyCustom(context, 0, true))
-                                                                .then(Commands.argument("priority", IntegerArgument.integer())
-                                                                        .executes(context -> applyCustom(context,
-                                                                                IntegerArgument.getInteger(context, "priority"), true)))))
+                                                        .then(Commands.argument("options", StringArgument.greedyString())
+                                                                .executes(GravityCommands::applyCustomWithOptions)))
                                                 .then(Commands.argument("priority", IntegerArgument.integer())
                                                         .executes(context -> applyCustom(context,
-                                                                IntegerArgument.getInteger(context, "priority"), false)))))
+                                                                IntegerArgument.getInteger(context, "priority"), null)))))
                                 .then(Commands.literal("clear")
                                         .executes(context -> clearAll(context))
                                         .then(Commands.argument("priority", IntegerArgument.integer())
@@ -94,13 +88,13 @@ public final class GravityCommands {
                         .then(Commands.argument("name", StringArgument.word())
                                 .executes(context -> applyPresetDefault(context, global, false))
                                 .then(Commands.literal("options")
-                                        .then(Commands.argument("options", StringArgument.word())
+                                        .then(Commands.argument("options", StringArgument.greedyString())
                                                 .executes(context -> applyPresetDefault(context, global, true))))))
                 .then(Commands.literal("custom")
                         .then(Commands.argument("factor", DoubleArgument.doubleArg(0.0, 40.0))
                                 .executes(context -> applyCustomDefault(context, global, false))
                                 .then(Commands.literal("options")
-                                        .then(Commands.argument("options", StringArgument.word())
+                                        .then(Commands.argument("options", StringArgument.greedyString())
                                                 .executes(context -> applyCustomDefault(context, global, true))))))
                 .then(Commands.literal("clear")
                         .executes(context -> clearDefault(context, global)));
@@ -258,7 +252,7 @@ public final class GravityCommands {
     }
 
     private static int applyPreset(CommandContext<CommandSourceStack> context,
-                                   int priority, boolean withOptions) {
+                                   int priority, GravityOptions options) {
         String name = StringArgument.getString(context, "name");
         GravityState state = GravityPresets.byId(name).orElse(null);
         if (state == null) {
@@ -267,25 +261,63 @@ public final class GravityCommands {
                     name, String.join(", ", GravityPresets.all().keySet())));
             return 0;
         }
-        GravityOptions options = readOptions(context, withOptions);
-        if (options == null) {
-            return 0;
-        }
-        if (withOptions) {
+        if (options != null) {
             state = state.withOptions(options);
         }
         return apply(context, state, priority);
     }
 
-    private static int applyCustom(CommandContext<CommandSourceStack> context,
-                                   int priority, boolean withOptions) {
-        double factor = DoubleArgument.getDouble(context, "factor");
-        GravityOptions options = readOptions(context, withOptions);
+    private static int applyPresetWithOptions(CommandContext<CommandSourceStack> context) {
+        SplitOptions split = splitOptionsAndPriority(StringArgument.getString(context, "options"));
+        GravityOptions options = parseOptions(context.getSource(), split.options());
         if (options == null) {
             return 0;
         }
-        GravityState state = new GravityState("custom", factor, priority, options);
+        return applyPreset(context, split.priority(), options);
+    }
+
+    private static int applyCustom(CommandContext<CommandSourceStack> context,
+                                   int priority, GravityOptions options) {
+        double factor = DoubleArgument.getDouble(context, "factor");
+        GravityState state = new GravityState("custom", factor, priority,
+                options == null ? GravityOptions.INHERIT : options);
         return apply(context, state, priority);
+    }
+
+    private static int applyCustomWithOptions(CommandContext<CommandSourceStack> context) {
+        SplitOptions split = splitOptionsAndPriority(StringArgument.getString(context, "options"));
+        GravityOptions options = parseOptions(context.getSource(), split.options());
+        if (options == null) {
+            return 0;
+        }
+        return applyCustom(context, split.priority(), options);
+    }
+
+    private record SplitOptions(String options, int priority) {
+    }
+
+    /**
+     * Options are parsed as a greedy string so that '=' and ',' (which Brigadier's
+     * word argument rejects) work. A trailing integer token is treated as the priority.
+     */
+    private static SplitOptions splitOptionsAndPriority(String raw) {
+        String trimmed = raw.trim();
+        int split = -1;
+        for (int i = trimmed.length() - 1; i >= 0; i--) {
+            if (Character.isWhitespace(trimmed.charAt(i))) {
+                split = i;
+                break;
+            }
+        }
+        if (split > 0) {
+            String tail = trimmed.substring(split + 1);
+            try {
+                return new SplitOptions(trimmed.substring(0, split).trim(), Integer.parseInt(tail));
+            } catch (NumberFormatException ignored) {
+                // Not a priority; let the options parser report the full text.
+            }
+        }
+        return new SplitOptions(trimmed, 0);
     }
 
     private static GravityOptions readOptions(CommandContext<CommandSourceStack> context,
@@ -293,15 +325,19 @@ public final class GravityCommands {
         if (!withOptions) {
             return GravityOptions.INHERIT;
         }
+        return parseOptions(context.getSource(), StringArgument.getString(context, "options"));
+    }
+
+    private static GravityOptions parseOptions(CommandSourceStack source, String text) {
         try {
-            return GravityOptionParser.parse(StringArgument.getString(context, "options"));
+            return GravityOptionParser.parse(text);
         } catch (GravityOptionParser.ParseException exception) {
-            context.getSource().sendFailure(Component.translatable(
+            source.sendFailure(Component.translatable(
                     "gravityphysicslib.command.options.invalid",
                     Component.translatable(exception.translationKey(), exception.args())));
             return null;
         } catch (IllegalArgumentException exception) {
-            context.getSource().sendFailure(Component.translatable(
+            source.sendFailure(Component.translatable(
                     "gravityphysicslib.command.options.invalid", exception.getMessage()));
             return null;
         }
