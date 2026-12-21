@@ -80,15 +80,17 @@ gravity.registerProvider(new GravityProvider() {
 - `/gravityphysicslib enable`：提示不可关闭；`/gravityphysicslib enable confirm` 真正激活当前存档（`activate`/`activate confirm` 为兼容别名）。
 - `/gravityphysicslib status`：显示激活状态、默认层、模式、高速区块跳过开关。
 - `/gravityphysicslib query [target]`：查询存档或单个实体的有效状态。
-- `/gravityphysicslib state <targets> preset <name> [priority]`
-- `/gravityphysicslib state <targets> custom <factor> [priority]`
+- `/gravityphysicslib state <targets> preset <name> [options <opts>] [priority]`
+- `/gravityphysicslib state <targets> custom <factor> [options <opts>] [priority]`
 - `/gravityphysicslib state <targets> clear [priority]`
-- `/gravityphysicslib default global|dimension preset <name>`
-- `/gravityphysicslib default global|dimension custom <factor>`
+- `/gravityphysicslib default global|dimension preset <name> [options <opts>]`
+- `/gravityphysicslib default global|dimension custom <factor> [options <opts>]`
 - `/gravityphysicslib default global|dimension clear`
 - `/gravityphysicslib reload`
 
-命令创建的预设或自定义状态使用 `GravityOptions.INHERIT`。需要按状态覆盖物理模式时，通过 API 设置带 options 的状态（或由 provider 返回、由 `GravityComputeEvent` 替换）。
+`<opts>` 为逗号分隔的 `键=值`：`drag=off|vanilla|inherit`、`jump=realistic|constant_height|inherit`、`fall=calibrated|vanilla|inherit`；整个 `options inherit` 或字段值 `inherit` 表示回退全局配置。未写 `options` 时，`preset` 使用预设自身选项（自定义预设可带选项；内置预设默认全部继承），`custom` 使用 `GravityOptions.INHERIT`。写了 `options` 时按该字符串设置状态的选项（未提及的字段为继承），对预设会替换其配置内的选项。
+
+注意：`state` 是**实体级**状态，只作用于命令选中的当前实体；之后新生成或新掉落的实体不会继承。要让未来实体也使用同一重力，请用 `default global`（全存档）或 `default dimension`（当前维度）设置默认层；解析时实体状态仍高于默认层。
 
 ## 6. 每状态物理选项
 
@@ -125,11 +127,41 @@ gravity.setEntityState(entity, moonWithOptions, 20);
 | `stopTicks` | `10` | 连续低速多少 tick 后恢复加载 |
 | `persistentEntityStates` | `true` | 实体状态是否写入存档；关闭时仅临时内存 |
 | `cacheTtlTicks` | `20` | 每实体有效重力缓存的最长存活 tick，范围 0–1200；0 关闭缓存（每次查询重新解析） |
+| `zeroGravityLift` | `0.05` | 有效重力为 0 且实体落地时，每 tick 给 `deltaMovement.y` 的最小向上初速（格/tick），范围 0–1；0 关闭自动离地 |
+| `presets` | `{}` | 自定义/覆盖预设表，键为预设 id（小写），值可含 `factor`（必填）及 `dragMode`、`jumpMode`、`fallDamageMode` |
 
 修改配置后可用 `/gravityphysicslib reload` 重新加载（不重载数据包/存档数据，但会重算所有活体属性并同步非生物快照）。
 
-## 8. 已知限制
+自定义预设示例：
+
+```json
+{
+  "presets": {
+    "moon": {
+      "factor": 0.166,
+      "dragMode": "off",
+      "jumpMode": "constant_height",
+      "fallDamageMode": "calibrated"
+    },
+    "custom_low": {
+      "factor": 0.5,
+      "dragMode": "vanilla"
+    }
+  }
+}
+```
+
+`presets` 中与内置预设同名的项会覆盖内置值；`factor` 缺失、为 null 或非有限值的项会被忽略并记录警告。省略的物理选项字段表示继承全局配置，`dragMode` 等写 `"inherit"` 也可显式继承。
+
+## 8. 失重与自由漂浮
+
+- 有效重力系数为 0 且实体满足在地面、非旁观、非乘客、非睡眠、非创造飞行、未设置 `NoGravity` 时，`EntityMixin` 在 `Entity.tick` 开头通过 `GravityManager.applyZeroGravityLift` 给 `deltaMovement.y` 至少设为 `zeroGravityLift`（默认 0.05 格/tick）。客户端与服务端使用同一判断，LivingEntity 由自身 `GRAVITY` 属性确定是否零重力，非 LivingEntity 由服务端/客户端同步的重力值确定。
+- 该上冲只在实体处于地面时施加；离地后不再提供向上力，实体按零重力（默认无空气阻力）保留速度自由漂移。若全局阻力设为 `VANILLA`，速度会逐渐衰减并悬停在空中。
+- 新实体（含物品掉落后生成的 `ItemEntity`）是否失重取决于其有效状态：实体级 `state` 不会继承给新实体；请用 `default global` 或 `default dimension` 设置默认层。
+
+## 9. 已知限制
 
 - 客户端 `getEffectiveState` 对非生物不查同步快照，返回 `VANILLA`；如果你的客户端代码需要显示状态，请在服务端查询并通过自己的方式同步。
 - 高速移动跳过区块目前只在玩家当前区块维护 5×5 局部加载锚点（中心 entity-ticking）并保留实体追踪，以支持鞘翅/烟花；尚无区块期间的碰撞/落地仍走原版逻辑，自定义停止判定与实机验收未完成；详见 [RESEARCH.md](RESEARCH.md) 第 7 节。
 - 有效重力按实体缓存：默认每实体最多 20 tick 重新解析一次，状态持续时间会提前使缓存失效；依赖外部状态的 provider/事件监听器未主动失效时存在最长一个 TTL 的延迟（见第 4 节与第 7 节）。
+- 失重自动离地的触发依赖 `Entity.tick` 注入，仅在实体落地时给一次向上初速，相关实机手感与客户端预测尚未验收；实体级状态不继承给未来生成的实体（以上述默认层解决）。

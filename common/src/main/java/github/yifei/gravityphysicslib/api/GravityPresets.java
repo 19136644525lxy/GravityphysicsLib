@@ -1,5 +1,7 @@
 package github.yifei.gravityphysicslib.api;
 
+import github.yifei.gravityphysicslib.config.GravityConfig;
+
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -29,11 +31,18 @@ public final class GravityPresets {
     }
 
     public static Map<String, GravityState> all() {
-        return Map.copyOf(PRESETS);
+        Map<String, GravityState> combined = new LinkedHashMap<>(PRESETS);
+        combined.putAll(GravityConfig.customPresets());
+        return Map.copyOf(combined);
     }
 
     public static Optional<GravityState> byId(String id) {
-        return id == null ? Optional.empty()
-                : Optional.ofNullable(PRESETS.get(id.toLowerCase(Locale.ROOT)));
+        if (id == null) {
+            return Optional.empty();
+        }
+        String key = id.toLowerCase(Locale.ROOT);
+        GravityState custom = GravityConfig.customPresets().get(key);
+        return custom != null ? Optional.of(custom)
+                : Optional.ofNullable(PRESETS.get(key));
     }
 }

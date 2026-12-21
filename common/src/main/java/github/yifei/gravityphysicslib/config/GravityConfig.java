@@ -3,14 +3,18 @@ package github.yifei.gravityphysicslib.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
+import github.yifei.gravityphysicslib.api.GravityOptions;
 import github.yifei.gravityphysicslib.api.GravityPhysics;
+import github.yifei.gravityphysicslib.api.GravityState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /** JSON configuration stored in config/gravityphysicslib.json. */
 public final class GravityConfig {
@@ -31,8 +35,17 @@ public final class GravityConfig {
             double stopSpeedThreshold,
             int stopTicks,
             boolean persistentEntityStates,
-            int cacheTtlTicks
+            int cacheTtlTicks,
+            double zeroGravityLift
     ) {
+    }
+
+    /** A custom preset loaded from the JSON config; options left out inherit the global config. */
+    public static final class PresetData {
+        public Double factor;
+        public String dragMode;
+        public String jumpMode;
+        public String fallDamageMode;
     }
 
     public static final class Data {
@@ -47,11 +60,14 @@ public final class GravityConfig {
         public int stopTicks = 10;
         public boolean persistentEntityStates = true;
         public int cacheTtlTicks = 20;
+        public double zeroGravityLift = 0.05;
+        public Map<String, PresetData> presets = new LinkedHashMap<>();
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger("gravityphysicslib");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile Settings settings = fromData(new Data());
+    private static volatile Map<String, GravityState> customPresets = Map.of();
     private static Path configPath;
 
     private GravityConfig() {
@@ -80,6 +96,7 @@ public final class GravityConfig {
             }
         }
         settings = fromData(data);
+        customPresets = parsePresets(data.presets);
         return settings;
     }
 
@@ -87,10 +104,16 @@ public final class GravityConfig {
         return settings;
     }
 
+    /** Custom presets from the config, keyed by lower-case id; these override built-in presets. */
+    public static Map<String, GravityState> customPresets() {
+        return customPresets;
+    }
+
     private static Settings fromData(Data data) {
         double factor = finiteOr(data.defaultFactor, 1.0, 0.0, GravityPhysics.MAX_FACTOR);
         double highSpeed = finiteOr(data.highSpeedThreshold, 1.0, 0.01, 1000.0);
         double stopSpeed = finiteOr(data.stopSpeedThreshold, 0.1, 0.0, highSpeed);
+        double lift = finiteOr(data.zeroGravityLift, 0.05, 0.0, 1.0);
         return new Settings(
                 data.autoActivateForDependents,
                 factor,
@@ -102,8 +125,50 @@ public final class GravityConfig {
                 stopSpeed,
                 Math.max(1, data.stopTicks),
                 data.persistentEntityStates,
-                Math.clamp(data.cacheTtlTicks, 0, 1200)
+                Math.clamp(data.cacheTtlTicks, 0, 1200),
+                lift
         );
+    }
+
+    private static Map<String, GravityState> parsePresets(Map<String, PresetData> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, GravityState> parsed = new LinkedHashMap<>();
+        for (Map.Entry<String, PresetData> entry : raw.entrySet()) {
+            String rawName = entry.getKey();
+            PresetData data = entry.getValue();
+            if (rawName == null || rawName.isBlank()) {
+                LOGGER.warn("Ignoring a custom gravity preset with a blank name");
+                continue;
+            }
+            String id = rawName.trim().toLowerCase(Locale.ROOT);
+            if (data == null || data.factor == null || !Double.isFinite(data.factor)) {
+                LOGGER.warn("Ignoring gravity preset '{}': factor is missing or not finite", rawName);
+                continue;
+            }
+            double factor = Math.clamp(data.factor, 0.0, GravityPhysics.MAX_FACTOR);
+            GravityOptions options = new GravityOptions(
+                    optionOrNull(data.dragMode, GravityOptions.DragMode.class, id, "dragMode"),
+                    optionOrNull(data.jumpMode, GravityOptions.JumpMode.class, id, "jumpMode"),
+                    optionOrNull(data.fallDamageMode, GravityOptions.FallDamageMode.class, id, "fallDamageMode")
+            );
+            parsed.put(id, new GravityState(id, factor, 0, options));
+        }
+        return Map.copyOf(parsed);
+    }
+
+    private static <E extends Enum<E>> E optionOrNull(String value, Class<E> type,
+                                                      String presetId, String key) {
+        if (value == null || value.isBlank() || value.equalsIgnoreCase("inherit")) {
+            return null;
+        }
+        try {
+            return Enum.valueOf(type, value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            LOGGER.warn("Ignoring invalid {} '{}' in gravity preset '{}'", key, value, presetId);
+            return null;
+        }
     }
 
     private static double finiteOr(double value, double fallback, double min, double max) {

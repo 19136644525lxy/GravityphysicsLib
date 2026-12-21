@@ -1,5 +1,8 @@
 package github.yifei.gravityphysicslib.config;
 
+import github.yifei.gravityphysicslib.api.GravityOptions;
+import github.yifei.gravityphysicslib.api.GravityPresets;
+import github.yifei.gravityphysicslib.api.GravityState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -9,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GravityConfigTest {
@@ -39,6 +43,7 @@ class GravityConfigTest {
         assertEquals(10, settings.stopTicks());
         assertTrue(settings.persistentEntityStates());
         assertEquals(20, settings.cacheTtlTicks());
+        assertEquals(0.05, settings.zeroGravityLift());
     }
 
     @Test
@@ -54,7 +59,8 @@ class GravityConfigTest {
                   "highSpeedThreshold": -5.0,
                   "stopSpeedThreshold": 99.0,
                   "stopTicks": 0,
-                  "cacheTtlTicks": -7
+                  "cacheTtlTicks": -7,
+                  "zeroGravityLift": -2.0
                 }
                 """);
 
@@ -69,6 +75,7 @@ class GravityConfigTest {
         assertEquals(0.01, settings.stopSpeedThreshold());
         assertEquals(1, settings.stopTicks());
         assertEquals(0, settings.cacheTtlTicks());
+        assertEquals(0.0, settings.zeroGravityLift());
     }
 
     @Test
@@ -84,5 +91,53 @@ class GravityConfigTest {
         assertEquals(GravityConfig.DragMode.OFF, settings.dragMode());
         assertEquals(GravityConfig.JumpMode.REALISTIC, settings.jumpMode());
         assertEquals(GravityConfig.FallDamageMode.CALIBRATED, settings.fallDamageMode());
+    }
+
+    @Test
+    void customPresetsLoadAndOverrideBuiltIns() throws IOException {
+        Path configDir = tempDir.resolve("presets");
+        Files.createDirectories(configDir);
+        Files.writeString(configDir.resolve("gravityphysicslib.json"), """
+                {
+                  "presets": {
+                    "moon": {
+                      "factor": 0.2,
+                      "dragMode": "vanilla",
+                      "jumpMode": "constant_height"
+                    },
+                    "super": {
+                      "factor": 5.0,
+                      "dragMode": "off",
+                      "jumpMode": "bogus",
+                      "fallDamageMode": "vanilla"
+                    },
+                    "broken": {
+                      "dragMode": "off"
+                    },
+                    "clamped": {
+                      "factor": 100.0
+                    }
+                  }
+                }
+                """);
+
+        GravityConfig.load(configDir);
+
+        GravityState moon = GravityPresets.byId("moon").orElseThrow();
+        assertEquals(0.2, moon.factor());
+        assertEquals(GravityOptions.DragMode.VANILLA, moon.options().dragMode());
+        assertEquals(GravityOptions.JumpMode.CONSTANT_HEIGHT, moon.options().jumpMode());
+        assertNull(moon.options().fallDamageMode());
+
+        GravityState superPreset = GravityPresets.byId("SUPER").orElseThrow();
+        assertEquals(5.0, superPreset.factor());
+        assertEquals(GravityOptions.DragMode.OFF, superPreset.options().dragMode());
+        assertNull(superPreset.options().jumpMode());
+        assertEquals(GravityOptions.FallDamageMode.VANILLA,
+                superPreset.options().fallDamageMode());
+
+        assertTrue(GravityPresets.byId("broken").isEmpty());
+        assertEquals(40.0, GravityPresets.byId("clamped").orElseThrow().factor());
+        assertTrue(GravityPresets.all().containsKey("super"));
     }
 }

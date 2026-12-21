@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -463,6 +464,62 @@ public final class GravityManager implements GravityService {
             return null;
         }
         return getEffectiveState(entity).acceleration();
+    }
+
+    /**
+     * Called at the head of {@code Entity.tick} on both sides. In zero gravity
+     * a grounded entity would otherwise stay glued to the floor because zero
+     * gravity only removes the downward acceleration; it never creates upward
+     * velocity. Give such entities a small upward kick so they leave the ground
+     * and then drift freely under zero gravity and zero air drag.
+     */
+    public void applyZeroGravityLift(Entity entity) {
+        double lift = GravityConfig.get().zeroGravityLift();
+        if (lift <= 0.0 || !entity.onGround()) {
+            return;
+        }
+        boolean sleeping = entity instanceof LivingEntity living && living.isSleeping();
+        boolean flying = entity instanceof Player player && player.getAbilities().flying;
+        if (!ZeroGravityLift.shouldLift(
+                entity.onGround(),
+                entity.isNoGravity(),
+                entity.isPassenger(),
+                entity.isSpectator(),
+                sleeping,
+                flying,
+                isZeroGravity(entity),
+                lift)) {
+            return;
+        }
+        Vec3 movement = entity.getDeltaMovement();
+        double y = ZeroGravityLift.liftVelocity(movement.y, lift);
+        if (y != movement.y) {
+            entity.setDeltaMovement(movement.x, y, movement.z);
+        }
+    }
+
+    private boolean isZeroGravity(Entity entity) {
+        if (entity.isNoGravity()) {
+            return false;
+        }
+        if (entity.level().isClientSide()) {
+            if (entity instanceof LivingEntity living) {
+                AttributeInstance gravity = living.getAttribute(Attributes.GRAVITY);
+                if (gravity == null) {
+                    return false;
+                }
+                AttributeModifier modifier = gravity.getModifier(GRAVITY_MODIFIER);
+                return modifier != null && modifier.amount() <= -1.0 + 1.0E-6
+                        && gravity.getValue() <= 1.0E-9;
+            }
+            Double custom = customGravity(entity);
+            return custom != null && custom == 0.0;
+        }
+        if (!(entity.level() instanceof ServerLevel serverLevel)) {
+            return false;
+        }
+        GravityWorldData data = data(serverLevel.getServer());
+        return data.isActive() && getEffectiveState(entity).factor() == 0.0;
     }
 
     public boolean useNoAirDrag(Entity entity) {
