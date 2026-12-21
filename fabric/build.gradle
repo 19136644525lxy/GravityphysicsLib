@@ -59,6 +59,10 @@ shadowJar {
     archiveClassifier = null
 }
 
+tasks.named('sourcesJar') {
+    from project(':common').sourceSets.main.allSource
+}
+
 assemble.dependsOn shadowJar
 
 configurations {
@@ -79,10 +83,17 @@ publishing {
             artifactId = 'gravityphysicslib-fabric'
             version = project.version
             artifact shadowJar
+            artifact sourcesJar
             pom {
                 name = 'GravityPhysicsLib (Fabric)'
                 description = 'Realistic gravity library and API for Minecraft (Fabric).'
                 url = 'https://github.com/19136644525lxy/GravityphysicsLib'
+                licenses {
+                    license {
+                        name = 'GNU Lesser General Public License v3.0 or later'
+                        url = 'https://www.gnu.org/licenses/lgpl-3.0.html'
+                    }
+                }
             }
         }
     }

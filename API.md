@@ -447,4 +447,4 @@ gravity.setEntityState(entity, moon, 20);
 - **缓存延迟**：依赖外部状态的 provider/`GravityComputeEvent` 监听器若未主动失效，最长延迟一个 `cacheTtlTicks`（默认 20 tick）。
 - **方向性重力**不在 0.1 的 API 范围内；`GravityVector` 目前只有向下方向结果。
 - **版本**：主构建钉选 MC 26.4；26.4.1 的兼容组合曾通过构建/服务端启动验证，但不随本版本一起分发，跨版本使用请自行匹配 Architectury/Fabric API/NeoForge 版本。
-- **许可证**：当前为测试分发版本，许可证尚未最终确定（`neoforge.mods.toml` 暂为 `All Rights Reserved`）。
+- **许可证**：本项目采用 `LGPL-3.0-or-later`；完整条款见根目录 `LICENSE` 与 `COPYING`。修改并分发本库本身时需按该许可证提供对应源代码；第三方依赖与 Minecraft 本体不在本项目授权范围内。

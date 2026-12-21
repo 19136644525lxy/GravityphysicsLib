@@ -62,6 +62,10 @@ shadowJar {
     archiveClassifier = null
 }
 
+tasks.named('sourcesJar') {
+    from project(':common').sourceSets.main.allSource
+}
+
 assemble.dependsOn shadowJar
 
 configurations {
@@ -82,10 +86,17 @@ publishing {
             artifactId = 'gravityphysicslib-neoforge'
             version = project.version
             artifact shadowJar
+            artifact sourcesJar
             pom {
                 name = 'GravityPhysicsLib (NeoForge)'
                 description = 'Realistic gravity library and API for Minecraft (NeoForge).'
                 url = 'https://github.com/19136644525lxy/GravityphysicsLib'
+                licenses {
+                    license {
+                        name = 'GNU Lesser General Public License v3.0 or later'
+                        url = 'https://www.gnu.org/licenses/lgpl-3.0.html'
+                    }
+                }
             }
         }
     }

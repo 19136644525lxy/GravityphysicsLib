@@ -63,6 +63,8 @@ dependencies {
 
 Maven 仓库只包含模组本体及其 POM；你的工程仍需自行声明 Architectury API、Fabric API / NeoForge 等加载器依赖。如果你使用 `compileOnly` / `modCompileOnly`，请同时在模组元数据中声明对 `gravityphysicslib` 的依赖。
 
+发布同时提供 `-sources.jar` 源码包；完整源代码也可在本仓库的 `main` 分支查看。
+
 直接访问 jar 的路径示例：
 
 - `.../maven/github/yifei/gravityphysicslib/gravityphysicslib-fabric/0.1.0-alpha/gravityphysicslib-fabric-0.1.0-alpha.jar`
@@ -134,4 +136,9 @@ API 文档（含依赖坐标、所有方法、优先级/默认层、Provider/事
 
 ## 许可证
 
-当前为测试分发版本，许可证尚未最终确定；NeoForge 元数据中的 `license` 暂为 `All Rights Reserved` 占位。正式引用、二次分发或发布前请先确认许可证。
+本项目采用 **GNU Lesser General Public License v3.0 or later（`LGPL-3.0-or-later`）**。
+
+- 完整条款见根目录 [LICENSE](LICENSE)（LGPL-3.0）与 [COPYING](COPYING)（LGPL-3.0 引用的 GPL-3.0）。
+- 其他模组可以依赖、调用本库；如果修改并对外分发本库本身，修改后的库代码需要按 LGPL-3.0-or-later 提供源代码。
+- 第三方模组依赖仍受其各自许可证约束；Minecraft 本体代码与资源不在本项目授权范围内。
+- 建议以独立依赖方式使用本库，而不是把本库类直接 shade 或嵌入自己的 jar；如需打包，请自行满足 LGPL 关于替换库和提供对应源码的要求。
