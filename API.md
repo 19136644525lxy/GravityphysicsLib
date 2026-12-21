@@ -425,7 +425,7 @@ gravity.setEntityState(entity, moon, 20);
 
 ## 13. 命令
 
-游戏内命令由 GravityPhysicsLib 自动注册，权限为 Gamemaster（OP 2）。完整命令、参数和示例见 [COMMANDS.md](COMMANDS.md)。常用入口：
+游戏内命令由 GravityPhysicsLib 自动注册，权限为 Gamemaster（OP 2）。完整命令、参数和示例见 [COMMANDS.md](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/COMMANDS.md)。常用入口：
 
 ```mcfunction
 /gravityphysicslib enable confirm

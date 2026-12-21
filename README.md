@@ -2,7 +2,7 @@
 
 **面向 Minecraft 26.4 的现实重力系统与 API 模组**，同时支持 **Fabric** 与 **NeoForge**，以 Architectury API 作为跨平台底座。它把“现实重力”作为一套可配置、可扩展、可持久化的实体物理层提供给玩家和其他模组：玩家、生物、掉落物、投射物等实体都能按统一的重力倍率运动。
 
-> **当前版本：`0.1.0-alpha`（测试分发）**。构建已通过，`common` 模块 43 个单元测试全部通过；游戏内实机体验和视觉/手感仍建议在测试存档中自行验收（见[当前状态](#当前状态与验证)）。
+> **当前版本：`0.1.0-alpha`（测试分发）**。构建已通过，`common` 模块 43 个单元测试全部通过；游戏内实机体验和视觉/手感仍建议在测试存档中自行验收（见[当前状态与验证](https://github.com/19136644525lxy/GravityphysicsLib#%E5%BD%93%E5%89%8D%E7%8A%B6%E6%80%81%E4%B8%8E%E9%AA%8C%E8%AF%81)）。
 
 ## 功能
 
@@ -83,7 +83,7 @@ Maven 仓库只包含模组本体及其 POM；你的工程仍需自行声明 Arc
 
 - `enable confirm` 会永久启用当前存档的现实重力；`enable` 只显示不可关闭的提示。
 - 用 `default global preset zero_g` 让整个存档（包括之后新生成的实体和新掉落物）失重；用 `state @e preset zero_g` 只影响当前选中的实体。
-- 命令的参数、选项串（`options drag=...` 等）和更多示例见 **[COMMANDS.md](COMMANDS.md)**。
+- 命令的参数、选项串（`options drag=...` 等）和更多示例见 **[COMMANDS.md](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/COMMANDS.md)**。
 - 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度和自定义预设；修改后执行 `/gravityphysicslib reload`。
 
 ## 给模组开发者的 API
@@ -94,7 +94,7 @@ Maven 仓库只包含模组本体及其 POM；你的工程仍需自行声明 Arc
 GravityService gravity = GravityPhysicsLibApi.service();
 ```
 
-API 文档（含依赖坐标、所有方法、优先级/默认层、Provider/事件、物理选项与失重行为、配置表、示例）见 **[API.md](API.md)**。
+API 文档（含依赖坐标、所有方法、优先级/默认层、Provider/事件、物理选项与失重行为、配置表、示例）见 **[API.md](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/API.md)**。
 
 ## 从源码构建
 
@@ -138,7 +138,7 @@ API 文档（含依赖坐标、所有方法、优先级/默认层、Provider/事
 
 本项目采用 **GNU Lesser General Public License v3.0 or later（`LGPL-3.0-or-later`）**。
 
-- 完整条款见根目录 [LICENSE](LICENSE)（LGPL-3.0）与 [COPYING](COPYING)（LGPL-3.0 引用的 GPL-3.0）。
+- 完整条款见根目录 [LICENSE](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/LICENSE)（LGPL-3.0）与 [COPYING](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/COPYING)（LGPL-3.0 引用的 GPL-3.0）。
 - 其他模组可以依赖、调用本库；如果修改并对外分发本库本身，修改后的库代码需要按 LGPL-3.0-or-later 提供源代码。
 - 第三方模组依赖仍受其各自许可证约束；Minecraft 本体代码与资源不在本项目授权范围内。
 - 建议以独立依赖方式使用本库，而不是把本库类直接 shade 或嵌入自己的 jar；如需打包，请自行满足 LGPL 关于替换库和提供对应源码的要求。
