@@ -1,4 +1,4 @@
-![GravityPhysicsLib 模组图标](https://raw.githubusercontent.com/19136644525lxy/GravityphysicsLib/main/common/src/main/resources/assets/gravityphysicslib/icon.png)
+![GravityPhysicsLib 模组图标](https://github.com/19136644525lxy/GravityphysicsLib/raw/main/common/src/main/resources/assets/gravityphysicslib/icon.png)
 
 # GravityPhysicsLib
 
