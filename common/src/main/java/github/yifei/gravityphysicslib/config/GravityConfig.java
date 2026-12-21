@@ -67,7 +67,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, zeroGravityMobWander, zeroGravityTumbling,
-                    true, true, 24.0, true);
+                    false, true, 24.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -90,7 +90,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, zeroGravityMobWander, true,
-                    true, true, 24.0, true);
+                    false, true, 24.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -112,7 +112,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, true, true,
-                    true, true, 24.0, true);
+                    false, true, 24.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -131,7 +131,7 @@ public final class GravityConfig {
             this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05, true, true,
-                    true, true, 24.0, true);
+                    false, true, 24.0, true);
         }
     }
 
@@ -145,6 +145,7 @@ public final class GravityConfig {
     }
 
     public static final class Data {
+        public Integer configVersion;
         public boolean autoActivateForDependents = true;
         public double defaultFactor = 1.0;
         public String dragMode = "OFF";
@@ -161,7 +162,7 @@ public final class GravityConfig {
         public double zeroGravityThrust = 0.05;
         public boolean zeroGravityMobWander = true;
         public boolean zeroGravityTumbling = true;
-        public boolean zeroGravityCameraRoll = true;
+        public boolean zeroGravityCameraRoll = false;
         public boolean zeroGravityMobAggro = true;
         public double zeroGravityMobAggroRange = 24.0;
         public boolean zeroGravityMobPathfinding = true;
@@ -170,6 +171,7 @@ public final class GravityConfig {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("gravityphysicslib");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final int CONFIG_VERSION = 2;
     private static volatile Settings settings = fromData(new Data());
     private static volatile Map<String, GravityState> customPresets = Map.of();
     private static Path configPath;
@@ -192,6 +194,10 @@ public final class GravityConfig {
                     if (parsed != null) {
                         data = parsed;
                     }
+                }
+                if (data.configVersion == null || data.configVersion < CONFIG_VERSION) {
+                    data.zeroGravityCameraRoll = false;
+                    data.configVersion = CONFIG_VERSION;
                 }
                 Files.createDirectories(configPath.getParent());
                 Files.writeString(configPath, GSON.toJson(data));

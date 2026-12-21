@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,7 +49,7 @@ class GravityConfigTest {
         assertEquals(0.05, settings.zeroGravityThrust());
         assertTrue(settings.zeroGravityMobWander());
         assertTrue(settings.zeroGravityTumbling());
-        assertTrue(settings.zeroGravityCameraRoll());
+        assertFalse(settings.zeroGravityCameraRoll());
         assertTrue(settings.zeroGravityMobAggro());
         assertEquals(24.0, settings.zeroGravityMobAggroRange());
         assertTrue(settings.zeroGravityMobPathfinding());
@@ -60,6 +61,7 @@ class GravityConfigTest {
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
                 {
+                  "configVersion": 2,
                   "defaultFactor": 999.0,
                   "dragMode": "bogus",
                   "jumpMode": "constant_height",
@@ -73,7 +75,7 @@ class GravityConfigTest {
                   "zeroGravityThrust": 2.0,
                   "zeroGravityMobWander": false,
                   "zeroGravityTumbling": false,
-                  "zeroGravityCameraRoll": false,
+                  "zeroGravityCameraRoll": true,
                   "zeroGravityMobAggro": false,
                   "zeroGravityMobAggroRange": 999.0,
                   "zeroGravityMobPathfinding": false
@@ -96,7 +98,7 @@ class GravityConfigTest {
         assertEquals(1.0, settings.zeroGravityThrust());
         assertEquals(false, settings.zeroGravityMobWander());
         assertEquals(false, settings.zeroGravityTumbling());
-        assertEquals(false, settings.zeroGravityCameraRoll());
+        assertTrue(settings.zeroGravityCameraRoll());
         assertEquals(false, settings.zeroGravityMobAggro());
         assertEquals(64.0, settings.zeroGravityMobAggroRange());
         assertEquals(false, settings.zeroGravityMobPathfinding());
@@ -115,6 +117,23 @@ class GravityConfigTest {
         assertEquals(GravityConfig.DragMode.OFF, settings.dragMode());
         assertEquals(GravityConfig.JumpMode.REALISTIC, settings.jumpMode());
         assertEquals(GravityConfig.FallDamageMode.CALIBRATED, settings.fallDamageMode());
+    }
+
+    @Test
+    void legacyConfigMigratesCameraRollToDisabled() throws IOException {
+        Path configDir = tempDir.resolve("legacy");
+        Files.createDirectories(configDir);
+        Files.writeString(configDir.resolve("gravityphysicslib.json"), """
+                {
+                  "zeroGravityCameraRoll": true
+                }
+                """);
+
+        GravityConfig.load(configDir);
+
+        assertFalse(GravityConfig.get().zeroGravityCameraRoll());
+        String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
+        assertTrue(saved.contains("\"configVersion\": 2"));
     }
 
     @Test

@@ -412,7 +412,7 @@ gravity.setEntityState(entity, moon, 20);
 - **零重力自由移动**：活体在零重力下且不在旁观、乘客、睡眠、鞘翅滑翔、水/熔岩、创造飞行状态时，若存在移动输入（玩家的 WASD + Space/Shift，或生物 AI 产生的 `xxa`/`zza`/跳跃/潜行输入），会把移动输入转换成沿视线方向的三维推力：W/S 沿视线前后、A/D 按 yaw 左右、Space 向上、Shift 向下。推力系数为全局配置 `zeroGravityThrust`（默认 0.05），玩家速度上限 0.8 格/tick；生物按移动类型限速：`GROUND` 0.28、`FLYING` 0.35、`AQUATIC` 0.22 格/tick，推力倍率分别为 1.0、1.2、0.85。玩家在 `LivingEntity.travel` 开头以 Mixin 拦截；服务端 `Mob` 的零重力移动统一在 `LivingEntity.aiStep` 末尾执行，并在 `travel` 入口取消原版/子类重写的 `travel`，因此 `Ghast`、`Allay`、`HappyGhast`、`Phantom`、`Camel`、`Squid` 等覆盖 `travel`/`travelFlying` 的生物同样受控。
 - **生物自主漂移**：服务端存活 `Mob` 在零重力下没有移动输入/目标、非 `NoAI` 且配置 `zeroGravityMobWander=true`（默认）时，会按实体 UUID 与 `tickCount` 确定性地每 80 tick 获得一次小幅三维冲量（水平随机方向、垂直分量上限 0.35，冲量大小约为 `zeroGravityThrust` 的 0.4–0.8 倍），自主漂移按上述移动类型限速，不需要保存每实体状态。`aiStep` 末尾同时负责应用当前速度，避免原版 `travel` 被取消后动量冻结。
 - **零重力生物目标追踪、寻路与主动索敌**：若 `Mob` 已有原版 AI 目标，或配置 `zeroGravityMobAggro=true`（默认）时 `Enemy` 生物按 `zeroGravityMobAggroRange`（默认 24 格）节流（每 10 tick）寻找最近的、可攻击的存活玩家并通过 `Mob.setTarget` 设置目标。目标存活、非旁观、同维度且距离不超过 32 格即可追踪；距目标中心 0.75 格内停止推进。配置 `zeroGravityMobPathfinding=true`（默认）时使用有界 6 邻域三维 A*（每 tick 全局最多 8 次寻路，单次最多 256 节点/48 格距离，计划缓存 10 tick，目标移动超过 1 格失效），否则沿目标中心直线追踪。实际方向还会经 `ZeroGravityMobSteering.avoidanceDirection`（懒生成向上、左右、斜上、向下候选）和 `level.clip(ClipContext(Block.COLLIDER, Fluid.NONE))` 做短距离避障；服务端缓存无障碍方向 4 tick、受阻方向 2 tick。移动类型由 `FlyingPathNavigation`/`WaterBoundPathNavigation` 判断。无目标且无输入时走自主漂移。
-- **零重力姿态与视觉效果**：服务端为每个零重力 `Mob` 计算目标/输入方向的 yaw/pitch（pitch 限制 ±80°）和确定性 roll，写入 `setYRot`/`setYHeadRot`/`setYBodyRot`/`setXRot` 并通过 `GravitySyncPayload.Entry` 的 posture 字段同步给客户端。客户端渲染时对非玩家存活零重力活体应用翻滚姿态（持续绕 `Z` 轴 roll、±48° 内俯仰摆动、±18° 内 yaw 摆动）；有同步 posture 时使用同步的 pitch，roll/yaw 仍由确定性翻滚计算；围绕碰撞箱中心应用，配置 `zeroGravityTumbling`（默认 `true`）可关闭。该视觉姿态不改变碰撞箱。玩家在零重力且存活、非旁观/乘客/睡眠/鞘翅/水/熔岩/创造飞行时，`CameraMixin` 在 `Camera.extractRenderState` 末尾把 `ZeroGravityTumble.cameraRoll`（配置 `zeroGravityCameraRoll`，默认 `true`）绕本地 Z 轴叠加到 `CameraRenderState.orientation` 并重建 `viewRotationMatrix`（Fabric/NeoForge 通用，不依赖 NeoForge 专有的三参数 `Camera.setRotation` 重载），只改变本地相机姿态，未旋转的视锥剔除在屏幕边缘可能有轻微差异。
+- **零重力姿态与视觉效果**：服务端为每个零重力 `Mob` 计算目标/输入方向的 yaw/pitch（pitch 限制 ±80°）和确定性 roll，写入 `setYRot`/`setYHeadRot`/`setYBodyRot`/`setXRot` 并通过 `GravitySyncPayload.Entry` 的 posture 字段同步给客户端。客户端渲染时对非玩家存活零重力活体应用翻滚姿态（持续绕 `Z` 轴 roll、±48° 内俯仰摆动、±18° 内 yaw 摆动）；有同步 posture 时使用同步的 pitch，roll/yaw 仍由确定性翻滚计算；围绕碰撞箱中心应用，配置 `zeroGravityTumbling`（默认 `true`）可关闭。该视觉姿态不改变碰撞箱。玩家在零重力且存活、非旁观/乘客/睡眠/鞘翅/水/熔岩/创造飞行时，`CameraMixin` 在 `Camera.extractRenderState` 末尾把 `ZeroGravityTumble.cameraRoll`（配置 `zeroGravityCameraRoll`，默认 `false`，设为 `true` 开启）绕本地 Z 轴叠加到 `CameraRenderState.orientation` 并重建 `viewRotationMatrix`（Fabric/NeoForge 通用，不依赖 NeoForge 专有的三参数 `Camera.setRotation` 重载），只改变本地相机姿态，未旋转的视锥剔除在屏幕边缘可能有轻微差异。
 - 当前实现是**三维平移推力 + 有界三维 A* 寻路 + 主动索敌 + 实体 yaw/pitch/roll 姿态 + 玩家相机视觉 roll**；不控制实体碰撞箱的物理滚转/俯仰，也不替换原版全部生物 AI。航点与避障是有限预算的，长距离/复杂地形可能无法到达；视觉姿态和索敌仍需实机验收。
 
 ### 10.3 终端速度
@@ -444,7 +444,7 @@ gravity.setEntityState(entity, moon, 20);
 | `zeroGravityThrust` | `0.05` | 零重力下活体三维推力系数（blocks/tick²），范围 `[0, 1]`；`0` 关闭自由移动推力 |
 | `zeroGravityMobWander` | `true` | 零重力下无移动输入的服务端 `Mob` 是否周期性自主漂移；`false` 时仅保留自由漂浮与原有 AI 输入 |
 | `zeroGravityTumbling` | `true` | 零重力下非玩家活体是否显示客户端视觉翻滚/俯仰姿态；`false` 时无此视觉姿态 |
-| `zeroGravityCameraRoll` | `true` | 本地玩家在零重力下是否让客户端相机视觉翻滚；`false` 时相机保持原版朝向 |
+| `zeroGravityCameraRoll` | `false` | 本地玩家在零重力下是否让客户端相机视觉翻滚；默认关闭，设为 `true` 开启 |
 | `zeroGravityMobAggro` | `true` | 零重力下 `Enemy` 生物是否在配置范围内主动寻找可攻击玩家作为目标 |
 | `zeroGravityMobAggroRange` | `24.0` | 主动索敌范围（格），clamp 到 `[4, 64]` |
 | `zeroGravityMobPathfinding` | `true` | 零重力 Mob 目标追踪是否使用有界三维 A* 寻路；`false` 时改为直线追踪 + 短距离避障 |
@@ -456,6 +456,7 @@ gravity.setEntityState(entity, moon, 20);
 - `presets` 中 `factor` 缺失/为 null/非有限值的项会被忽略并警告；`factor` 会 clamp 到 `[0, 40]`；`terminalVelocity` 非法值（负数、非有限、超过 1000）警告并按 `null`（继承）处理；id 会 trim 并转小写；同 id 覆盖内置预设。
 - 省略的选项字段和 `"inherit"` 都表示继承全局配置；无法识别的选项名警告并按继承处理。
 - 配置值会在启动时加载并写回规范化后的 JSON；修改配置文件后执行 `/gravityphysicslib reload`。
+- 配置文件包含内部版本号 `configVersion`（当前为 `2`）；低于 `2` 的旧配置首次加载时会把 `zeroGravityCameraRoll` 迁移为 `false` 并写回。
 
 自定义预设示例：
 
