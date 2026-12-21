@@ -1,6 +1,6 @@
 # GravityPhysicsLib 第四阶段规划（v4）：零重力行为完善、视觉翻滚与性能
 
-> 状态：实现与验证完成，发布同步进行中。本文档位于仓库 `.docs/`，不被 `.gitignore` 忽略。
+> 状态：已完成并发布。本文档位于仓库 `.docs/`，不被 `.gitignore` 忽略。
 > 前置：v2 已实现零重力基础三维推力、终端速度、重力区域与加速度单位；v3 已实现无输入生物的服务端自主漂移（`aiStep` 末尾注入）与配置 `zeroGravityMobWander`。
 
 ## 1. 目标
@@ -73,4 +73,4 @@
 - `mc_gradle build --no-daemon --offline`：BUILD SUCCESSFUL（17 tasks，7 秒）；`common` 共 13 个测试类、58 个单测、0 failures/errors（含新增 `ZeroGravityTumbleTest` 3 项、`ZeroGravityMobSteeringTest` 3 项、`GravityWorldDataTest` 的 `StoredZone.contains` 断言）。
 - NeoForge 26.4 开发服务端 RCON 冒烟：`reload` 读取含 `zeroGravityTumbling` 的配置成功；`status` 仍显示终端速度与区域字段；`default global preset zero_g` 下僵尸 6 秒位移 0.54 格、恶魂 4.87 格，`query` 返回 `zero_g`，全部检查通过；服务端日志无 Mixin/异常错误，正常 `stop` 并恢复测试前 `server.properties`、清理测试存档与临时脚本。
 - NeoForge 26.4 开发客户端启动验证：客户端成功进入世界，`LivingEntityRendererMixin`/`LivingEntityRenderStateMixin` 未出现注入错误或崩溃；视觉翻滚的实际观感与多人同步仍需使用者实机验收。
-- 运行验证与发布记录：待提交/Maven/Release 完成后补充。
+- 发布记录：main 提交 `a556a62`（`Add zero-gravity tumbling and mob steering`）；Maven `maven` 分支提交 `cd10a7c`（Fabric/NeoForge jar、sources、POM 与校验和，共 40 个文件，raw jar/POM URL 均返回 HTTP 200）；GitHub Release `v0.1.0-alpha` 的 tag 指向 `a556a625f7b6a0189c781681bedd7ecb7643ccd6`，资产为 Fabric jar 135509 bytes 与 NeoForge jar 135522 bytes。
