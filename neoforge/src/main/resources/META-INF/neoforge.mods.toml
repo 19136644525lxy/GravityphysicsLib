@@ -6,6 +6,7 @@ license = "LGPL-3.0-or-later"
 modId = "gravityphysicslib"
 version = "${version}"
 displayName = "GravityPhysicsLib"
+logoFile = "icon.png"
 authors = "yifei"
 description = '''
 Realistic gravity library and API for Minecraft. 现实重力系统库/API。

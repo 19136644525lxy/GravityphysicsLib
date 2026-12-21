@@ -1,3 +1,5 @@
+![GravityPhysicsLib 模组图标](https://raw.githubusercontent.com/19136644525lxy/GravityphysicsLib/main/icon.png)
+
 # GravityPhysicsLib
 
 **面向 Minecraft 26.4 的现实重力系统与 API 模组**，同时支持 **Fabric** 与 **NeoForge**，以 Architectury API 作为跨平台底座。它把“现实重力”作为一套可配置、可扩展、可持久化的实体物理层提供给玩家和其他模组：玩家、生物、掉落物、投射物等实体都能按统一的重力倍率运动。

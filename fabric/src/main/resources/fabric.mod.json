@@ -4,6 +4,7 @@
   "version": "${version}",
   "name": "GravityPhysicsLib",
   "description": "Realistic gravity library and API for Minecraft. 现实重力系统库/API。",
+  "icon": "assets/gravityphysicslib/icon.png",
   "authors": [
     "yifei"
   ],
