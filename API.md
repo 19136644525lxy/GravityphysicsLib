@@ -1,0 +1,450 @@
+# GravityPhysicsLib API 参考
+
+版本：`0.1.0-alpha`；API 常量 `GravityPhysicsLibApi.API_VERSION = "0.1"`。  
+适用范围：Minecraft 26.4，Fabric / NeoForge，Java 25。API 只在**服务端**有权威语义；客户端查询返回原版占位值，见“客户端限制”。
+
+## 1. 添加依赖
+
+### 1.1 Maven 仓库
+
+测试分发使用 GitHub 仓库的 `maven` 分支作为 Maven 仓库：
+
+```groovy
+repositories {
+    maven {
+        url = uri("https://raw.githubusercontent.com/19136644525lxy/GravityphysicsLib/maven/")
+    }
+}
+```
+
+坐标为：
+
+| 加载器 | 坐标 |
+|---|---|
+| Fabric | `github.yifei.gravityphysicslib:gravityphysicslib-fabric:0.1.0-alpha` |
+| NeoForge | `github.yifei.gravityphysicslib:gravityphysicslib-neoforge:0.1.0-alpha` |
+
+Fabric（Architectury Loom）：
+
+```groovy
+dependencies {
+    // 只编译期依赖 API 时用 modCompileOnly；需要在运行时加载本模组时用 modImplementation。
+    modImplementation "github.yifei.gravityphysicslib:gravityphysicslib-fabric:0.1.0-alpha"
+}
+```
+
+NeoForge（ModDevGradle / ForgeGradle 风格）：
+
+```groovy
+dependencies {
+    implementation "github.yifei.gravityphysicslib:gravityphysicslib-neoforge:0.1.0-alpha"
+    // 仅编译期：compileOnly "github.yifei.gravityphysicslib:gravityphysicslib-neoforge:0.1.0-alpha"
+}
+```
+
+注意：
+
+- 你的模组还必须依赖 **Architectury API**（Fabric 端 `dev.architectury:architectury-fabric:23.2.3`，NeoForge 端 `dev.architectury:architectury-neoforge:23.2.3`）。Fabric 端还需要 Fabric Loader `>=0.20.1` 与 Fabric API `0.169.4+26.4`。NeoForge 端需要 `neoforge 26.4.0.32-beta` 这一行（或兼容的 26.4.x）。
+- 如果使用 `compileOnly` / `modCompileOnly`，运行时需要服务器或整合包实际安装 GravityPhysicsLib；并在你的 `fabric.mod.json` 或 `neoforge.mods.toml` 中按需要声明 `depends` / `optional`。
+- 也可以直接使用仓库 Releases 或构建产物中的 jar：
+  - `GravityPhysicsLib-MC26.4-Fabric-0.1.0-alpha.jar`
+  - `GravityPhysicsLib-MC26.4-NeoForge-0.1.0-alpha.jar`
+- 模组 ID：`gravityphysicslib`；Java 包：`github.yifei.gravityphysicslib`。
+
+### 1.2 直接 jar 依赖
+
+将对应加载器的 jar 放入构建的 `libs/`，以本地文件方式加入依赖即可。API jar 中已包含 `github.yifei.gravityphysicslib.api` 下的全部公开接口。API 依赖不需要在运行时用反射加载；建议把本模组声明为前置（`depends`）或使用 `FabricLoader.getInstance().isModLoaded("gravityphysicslib")` / `ModList.get().isLoaded("gravityphysicslib")` 做软依赖判断。
+
+## 2. 快速开始
+
+```java
+import github.yifei.gravityphysicslib.api.GravityPhysicsLibApi;
+import github.yifei.gravityphysicslib.api.GravityPresets;
+import github.yifei.gravityphysicslib.api.GravityService;
+import github.yifei.gravityphysicslib.api.GravityState;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+
+public void applyExample(ServerLevel level, Entity entity) {
+    GravityService gravity = GravityPhysicsLibApi.service();
+
+    // 必须在服务端调用；客户端返回 false，不会激活。
+    if (!gravity.isActive(level)) {
+        // 激活是单存档且不可关闭的，通常应由管理员命令触发。
+        gravity.activate(level);
+    }
+
+    // 读取当前有效状态（包含实体状态、来源、默认层与事件的计算结果）
+    GravityState current = gravity.getEffectiveState(entity);
+
+    // 给实体施加 30 秒（600 tick）月球重力，优先级 10
+    gravity.setEntityState(entity, GravityPresets.MOON, 10, 20 * 30);
+}
+```
+
+`GravityPhysicsLibApi.service()` 返回跨加载器单例，两个加载器上的 API 方法一致。推荐只通过 `GravityService` 和 `api` 包中的类型编程，不要依赖 `internal` 包。
+
+## 3. 核心数据类型
+
+### 3.1 `GravityState`
+
+```java
+public record GravityState(String id, double factor, int priority, GravityOptions options)
+```
+
+| 成员 | 说明 |
+|---|---|
+| `id` | 状态的调用方名称，非空、非空白；如 `"moon"`、`"zero_g"`、自定义 id |
+| `factor` | 相对地球重力的倍率；有限值，范围 `0.0`–`40.0`。`1.0` = 地球重力，`0.0` = 失重 |
+| `priority` | 状态自带优先级；通过 `setEntityState` 安装时会被方法参数 `priority` 覆盖 |
+| `options` | `GravityOptions`；传 `null` 会被规范化为 `GravityOptions.INHERIT` |
+
+主要方法：
+
+| 方法 | 说明 |
+|---|---|
+| `new GravityState(id, factor, priority)` | 三参构造，options 为 `INHERIT` |
+| `GravityState.of(id, factor, priority)` / `of(id, factor, priority, options)` | 静态工厂 |
+| `GravityState.custom(factor)` | id=`custom`、priority=`0` 的便捷工厂 |
+| `withPriority(int)` / `withOptions(GravityOptions)` | 返回修改后的新实例，原实例不可变 |
+| `acceleration()` | 实际向下加速度，单位 blocks/tick²，等于 `factor * GravityPhysics.EARTH_GRAVITY` |
+| `vector()` | `GravityVector.downward(acceleration())` |
+| `isVanilla()` | id 是否为 `vanilla` |
+
+校验失败会抛 `IllegalArgumentException`（id 为空/空白、factor 非有限、factor 小于 0 或大于 40）；`id` 为 null 抛 `NullPointerException`。
+
+### 3.2 `GravityOptions`
+
+```java
+public record GravityOptions(DragMode dragMode, JumpMode jumpMode, FallDamageMode fallDamageMode)
+```
+
+三个枚举字段均可为 `null`，表示继承 `config/gravityphysicslib.json` 的全局配置：
+
+| 枚举 | 值 | 含义 |
+|---|---|---|
+| `DragMode` | `OFF` / `VANILLA` | 无空气阻力（默认）/ 原版空气阻力 |
+| `JumpMode` | `REALISTIC` / `CONSTANT_HEIGHT` | 跳跃初速不变、跳高随重力变化（默认）/ 保持接近原版跳高 |
+| `FallDamageMode` | `CALIBRATED` / `VANILLA` | 按重力等效落差校准摔落伤害（默认）/ 原版摔落公式 |
+
+- `GravityOptions.INHERIT`：三个字段全为 `null`。
+- `withDragMode(DragMode)`、`withJumpMode(JumpMode)`、`withFallDamageMode(FallDamageMode)`：返回修改后的新实例。
+- `overridesAnything()`：任意字段非 null 时返回 `true`。
+- 这些选项只在对应状态成为实体有效状态时生效；重力大小仍由 `factor` 决定。
+
+### 3.3 `GravityVector`
+
+```java
+public record GravityVector(double x, double y, double z)
+```
+
+- 单位：blocks/tick²；Y 轴向上，向下重力为负 Y。
+- `GravityVector.ZERO`：`(0, 0, 0)`。
+- `GravityVector.downward(acceleration)`：`acceleration <= 0` 时返回 `ZERO`，否则返回 `(0, -acceleration, 0)`。
+- `magnitude()`：向量长度。
+- 当前版本的 `GravityService` 只提供向下重力；`GravityVector` 预留给未来的方向性重力扩展。
+
+### 3.4 `GravityPhysics` 常量与计算
+
+| 成员 | 值/说明 |
+|---|---|
+| `REAL_GRAVITY` | `9.81`（m/s²） |
+| `TICKS_PER_SECOND` | `20.0` |
+| `EARTH_GRAVITY` | `9.81 / 400 = 0.024525` blocks/tick² |
+| `VANILLA_LIVING_GRAVITY` | `0.08` blocks/tick²（原版生物重力属性默认值） |
+| `MAX_FACTOR` | `40.0` |
+| `MOON_FACTOR` | `1.62 / 9.81` |
+| `MARS_FACTOR` | `3.71 / 9.81` |
+| `JUPITER_FACTOR` | `24.79 / 9.81` |
+| `accelerationForFactor(factor)` | `factor * EARTH_GRAVITY` |
+| `factorForAcceleration(acceleration)` | `acceleration / EARTH_GRAVITY` |
+| `calibratedFallDistance(fallDistance, factor)` | 将重力倍率下的落差换算为原版重力等效落差；`factor <= 0` 时返回 0 |
+| `jumpVelocityForConstantHeight(gravity, takeoffVelocity)` | 保持相同跳高所需的起跳速度；`gravity <= 0` 返回 0 |
+
+单位约定：1 方块视作 1 米，1 tick 为 0.05 秒。
+
+### 3.5 `GravityPresets`
+
+内置预设（`GravityPresets.XXX` 常量，可用 `GravityPresets.all()` 返回不可变 Map，`byId(String)` 查询，大小写不敏感）：
+
+| id | factor | 说明 |
+|---|---|---|
+| `vanilla` | `0.08 / EARTH_GRAVITY`（约 3.262） | 原版生物重力等效 |
+| `earth` | `1.0` | 现实地球重力 9.81 m/s² |
+| `moon` | `1.62 / 9.81`（约 0.165） | 月球 |
+| `mars` | `3.71 / 9.81`（约 0.378） | 火星 |
+| `jupiter` | `24.79 / 9.81`（约 2.527） | 木星 |
+| `zero_g` | `0.0` | 失重 |
+
+配置文件中的 `presets` 会合并进 `GravityPresets.all()`，并**覆盖同 id 的内置预设**；`byId` 优先返回配置预设。配置预设的物理选项随预设携带，可用 `GravityState.withOptions(...)` 覆盖。
+
+## 4. `GravityService` 方法参考
+
+```java
+GravityService gravity = GravityPhysicsLibApi.service();
+```
+
+| 方法 | 返回 | 说明 |
+|---|---|---|
+| `isActive(Level level)` | `boolean` | 仅 `ServerLevel` 且当前存档已激活时返回 `true`；客户端/未激活返回 `false` |
+| `getEffectiveState(Entity entity)` | `GravityState` | 服务端激活后返回解析并经过 `GravityComputeEvent` 的有效状态；客户端或未激活返回 `GravityPresets.VANILLA` |
+| `getEffectiveGravity(Entity entity)` | `GravityVector` | 等价于 `getEffectiveState(entity).vector()` |
+| `setEntityState(Entity entity, GravityState state, int priority)` | `void` | 永久设置实体级状态；`priority` 覆盖 `state.priority` |
+| `setEntityState(Entity entity, GravityState state, int priority, int durationTicks)` | `void` | 带持续时间；`durationTicks > 0` 时按服务端 tick 计时，`<= 0` 表示永久 |
+| `clearEntityState(Entity entity, int priority)` | `void` | 清除该实体指定优先级的状态 |
+| `clearEntityStates(Entity entity)` | `void` | 清除该实体的全部实体级状态 |
+| `activate(Level level)` | `boolean` | 激活当前存档的现实重力；返回本次是否发生状态变化（已激活或客户端返回 `false`）；**不可关闭** |
+| `registerProvider(GravityProvider provider)` | `void` | 注册动态来源；重复注册（`equals`）会被忽略；清空有效状态缓存 |
+| `unregisterProvider(GravityProvider provider)` | `void` | 注销来源；成功移除时清空缓存 |
+| `getGlobalDefault(Level context)` | `Optional<GravityState>` | 读取持久化全局默认层；默认状态带固定低优先级 |
+| `setGlobalDefault(Level context, GravityState state)` | `void` | 设置全局默认层并立即刷新所有实体属性/客户端同步；`state` 非 null |
+| `clearGlobalDefault(Level context)` | `void` | 清除全局默认层并刷新 |
+| `getDimensionDefault(Level level)` | `Optional<GravityState>` | 读取该 `Level` 维度（`minecraft:overworld` 等）的默认层 |
+| `setDimensionDefault(Level level, GravityState state)` | `void` | 设置维度默认层并刷新 |
+| `clearDimensionDefault(Level level)` | `void` | 清除维度默认层并刷新 |
+| `invalidateEffectiveState(Entity entity)` | `void` | 手动丢弃单个实体的有效状态缓存 |
+| `invalidateAllEffectiveStates()` | `void` | 手动丢弃全部缓存；在外部输入变化或新增/移除计算监听器后调用 |
+
+通用约定：
+
+- 实体状态、默认层、provider 的 setter/register 在客户端调用为空操作；`activate` 客户端返回 `false`。
+- `setEntityState` / `clearEntityState` / `clearEntityStates` 会先触发 `GravityChangeEvent`；事件取消时不做任何修改。
+- 实体状态按 **UUID** 存储；实体离开或被卸载后，其状态仍保存在存档/内存中（取决于 `persistentEntityStates`），再次出现时按 UUID 恢复。
+- 设置/清除状态后，管理器会立即对活体实体刷新属性并把非生物变化同步给附近客户端（`syncAllPlayers`）。
+- `setEntityState` 的 `durationTicks` 从服务端当前 tick 计算；到期后状态在解析时被移除，缓存到期时间会提前到该状态的过期 tick。
+
+## 5. 优先级与解析顺序
+
+解析从低到高如下：
+
+1. **配置回退**：`config/gravityphysicslib.json` 的 `defaultFactor`（没有全局默认时使用；内部固定优先级 `Integer.MIN_VALUE`）。
+2. **全局默认**：`setGlobalDefault` 设置的持久化默认（固定优先级 `Integer.MIN_VALUE + 1`）。
+3. **维度默认**：`setDimensionDefault` 设置的当前维度默认（固定优先级 `Integer.MIN_VALUE + 2`）；存在时会覆盖全局默认。
+4. **实体级状态**：按 UUID 保存的多条 `(priority -> state)`；仅当状态 key 的优先级**大于**当前最优状态的优先级时替换。`setEntityState` 会使用传入的 `priority`。
+5. **`GravityProvider`**：按 `priority()` 降序查询；仅当来源优先级大于当前最优优先级时采用其返回状态，并把该状态的 priority 替换为来源优先级。相同优先级时先注册的来源优先。
+
+默认层中传入状态的 `priority` 会被忽略（统一使用固定低优先级）。因此：
+
+- 使用普通 `priority`（例如 0、10、100）的实体状态或 provider 都能覆盖默认层；
+- 如果手动传入极低优先级（如 `Integer.MIN_VALUE`），它不会覆盖默认层；
+- 同一实体的多条状态中，最高优先级的一条生效；相同优先级后写入的覆盖先写入的（Map 按优先级键存储）。
+
+最后，解析结果会依次交给 `GravityComputeEvent` 的监听器（链式处理返回的非 null 状态）。
+
+## 6. 实体状态示例
+
+```java
+GravityService gravity = GravityPhysicsLibApi.service();
+
+// 永久月球重力，优先级 10
+gravity.setEntityState(entity, GravityPresets.MOON, 10);
+
+// 5 秒火星重力，优先级 20（优先级高于上面的 10，期间以这条为准）
+gravity.setEntityState(entity, GravityPresets.MARS, 20, 100);
+
+// 清除优先级 20 的状态；到期或清除后回退到优先级 10 的状态
+gravity.clearEntityState(entity, 20);
+
+// 清除该实体全部状态，回到默认层
+gravity.clearEntityStates(entity);
+
+// 读取与当前相同状态对象（不可变）
+GravityState state = gravity.getEffectiveState(entity);
+double blocksPerTickSquared = state.acceleration();
+```
+
+有动画/计时需求的模组应使用 `durationTicks` 或定期调用 setter/clear；到期状态不需要手动清理存档。
+
+## 7. 默认层与继承
+
+```java
+// 全存档默认使用地球重力
+gravity.setGlobalDefault(overworld, GravityPresets.EARTH);
+
+// 末地单独使用月球重力
+gravity.setDimensionDefault(end, GravityPresets.MOON);
+
+// 读取与清除
+Optional<GravityState> global = gravity.getGlobalDefault(overworld);
+Optional<GravityState> dim = gravity.getDimensionDefault(end);
+gravity.clearDimensionDefault(end);
+gravity.clearGlobalDefault(overworld);
+```
+
+- 维度键为 `level.dimension().identifier().toString()`（如 `minecraft:overworld`、`minecraft:the_end`）。
+- 默认层会持久化到存档的 `data/gravityphysicslib/world.dat`，随存档保存/加载；旧存档没有这些字段时按“未设置”处理。
+- 默认层改变会调用 `applyAllEntities` 并同步所有在线玩家的非生物快照；缓存也会被清空。
+- **实体级 `state` 不会继承给之后生成的实体（包括新掉落的物品）**。要让新实体也受影响，必须设置全局/维度默认层；例如管理员命令 `/gravityphysicslib default global preset zero_g`。
+
+## 8. 动态来源 `GravityProvider`
+
+```java
+import dev.architectury.event.EventResult; // 仅事件需要
+import github.yifei.gravityphysicslib.api.*;
+
+GravityProvider lavaProvider = new GravityProvider() {
+    @Override
+    public int priority() {
+        return 100;
+    }
+
+    @Override
+    public Optional<GravityState> resolve(Entity entity) {
+        if (!entity.isInLava()) {
+            return Optional.empty();
+        }
+        return Optional.of(new GravityState("lava", 0.5, 0, GravityOptions.INHERIT));
+    }
+};
+
+gravity.registerProvider(lavaProvider);
+// 不再需要时：
+gravity.unregisterProvider(lavaProvider);
+```
+
+- 只有存档已激活时才会实际查询来源（未激活时 `getEffectiveState` 在解析前直接返回 `VANILLA`）。
+- `priority()` 是来源层的优先级，返回状态的 `priority` 会被替换为它；返回 `Optional.empty()` 表示不提供结果。
+- 来源按 `priority()` 降序查询；相同优先级先注册者胜出。
+- 来源抛出的 `RuntimeException` 会记录日志并跳过，不会中断其他来源或查询。
+- 注册/注销会自动清空缓存。来源依赖外部状态（天气、时间、药水效果、队伍等）时，在外部状态变化后调用 `gravity.invalidateEffectiveState(entity)` 或 `gravity.invalidateAllEffectiveStates()`，否则最长可能延迟 `cacheTtlTicks`（默认 20 tick）才重新求值。
+
+## 9. 事件
+
+### 9.1 `GravityChangeEvent`（可取消）
+
+```java
+import dev.architectury.event.EventResult;
+import github.yifei.gravityphysicslib.api.GravityChangeEvent;
+
+GravityChangeEvent.EVENT.register((entity, oldState, newState, clearing) -> {
+    if (clearing && oldState.id().equals("protected_state")) {
+        return EventResult.interruptFalse(); // 取消这次清除/修改
+    }
+    return EventResult.pass();
+});
+```
+
+- 在实体级状态安装或清除前触发；`newState` 在清除时为 `null`，此时 `clearing == true`。
+- 返回 `EventResult.interruptFalse()` 取消本次修改，其他情况继续。
+- 该事件只在实体状态 API 变更时触发，默认层、provider 和配置变更不会触发它。
+
+### 9.2 `GravityComputeEvent`（替换最终结果）
+
+```java
+import github.yifei.gravityphysicslib.api.GravityComputeEvent;
+import github.yifei.gravityphysicslib.api.GravityState;
+
+GravityComputeEvent.EVENT.register((entity, current) -> {
+    // 返回替换状态；返回 null 保持 current
+    return entity.isUnderWater() ? current.withOptions(current.options().withDragMode(null)) : null;
+});
+```
+
+- 在正常优先级解析完成后触发；每个监听器收到上一个监听器的结果（初值为解析结果），返回非 null 即作为新值，返回 null 保持当前值。
+- 结果会写入每实体缓存，因此监听器不是每次调用 `getEffectiveState` 都执行；它最多每 `cacheTtlTicks`（默认 20 tick）重新执行一次，除非期间缓存被失效。
+- 监听器依赖外部输入时，输入变化后请调用 `invalidateEffectiveState(entity)` / `invalidateAllEffectiveStates()`；新增或移除监听器后也应使全部缓存失效。
+- 该事件只在服务端解析时调用。
+
+## 10. 物理选项与失重
+
+### 10.1 每状态物理选项
+
+```java
+GravityOptions options = GravityOptions.INHERIT
+        .withDragMode(GravityOptions.DragMode.VANILLA)
+        .withJumpMode(GravityOptions.JumpMode.CONSTANT_HEIGHT)
+        .withFallDamageMode(GravityOptions.FallDamageMode.CALIBRATED);
+
+GravityState moon = GravityPresets.MOON.withOptions(options);
+gravity.setEntityState(entity, moon, 20);
+```
+
+优先级为“状态的选项优先，null 回退全局配置”。选项会随实体状态和默认层持久化到 `world.dat`；旧存档缺失时按继承读取。当前 API 只能设置三项物理选项（阻力/跳跃/摔落），没有方向性重力字段。
+
+### 10.2 失重（0g）行为
+
+- 当有效 `factor == 0`、实体站在地面且不处于旁观、乘客、睡眠、创造飞行、`NoGravity` 状态时，`Entity.tick` 开头会给实体一个向上的最小初速（由全局配置 `zeroGravityLift` 决定，默认 `0.05` 格/tick），使实体离开地面。
+- 一旦离地，不再有向上推力；实体保持零重力，按默认无空气阻力自由漂移（不会悬停）。
+- 客户端和服务端使用同一判断；活体通过 `GRAVITY` 属性判断是否为零重力，非活体通过服务端/客户端同步的重力值判断。
+- 如果全局 `dragMode=VANILLA`，离地后速度会衰减并可能在空中悬停。
+- 新生成的实体/新掉落物不会继承实体级 `state`，请用默认层实现“之后的实体也失重”。
+
+## 11. 配置参考
+
+文件：`config/gravityphysicslib.json`（首次启动自动生成；执行 `/gravityphysicslib reload` 重载）。
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `autoActivateForDependents` | `true` | 服务器上存在以本模组为前置的模组且存档未激活时，自动激活 |
+| `defaultFactor` | `1.0` | 无全局/维度默认时的回退倍率，clamp 到 `[0, 40]` |
+| `dragMode` | `OFF` | `OFF` 无空气阻力；`VANILLA` 原版阻力 |
+| `jumpMode` | `REALISTIC` | `REALISTIC` 跳速不变；`CONSTANT_HEIGHT` 保持原版跳高 |
+| `fallDamageMode` | `CALIBRATED` | `CALIBRATED` 校准摔落伤害；`VANILLA` 原版公式 |
+| `chunkSkipEnabled` | `true` | 启用玩家高速移动时的区块跳过 |
+| `highSpeedThreshold` | `1.0` | 每 tick 水平位移大于此值开始跳过，clamp 到 `[0.01, 1000]` |
+| `stopSpeedThreshold` | `0.1` | 每 tick 水平位移不大于此值计为低速，clamp 到 `[0, highSpeedThreshold]` |
+| `stopTicks` | `10` | 连续低速多少 tick 后恢复加载；最小值 1 |
+| `persistentEntityStates` | `true` | 实体级状态是否写入存档；`false` 时仅保存在内存 |
+| `cacheTtlTicks` | `20` | 有效状态缓存 TTL（tick），范围 `0`–`1200`；`0` 表示关闭缓存 |
+| `zeroGravityLift` | `0.05` | 失重落地时自动离地的最小向上速度（格/tick），范围 `[0, 1]`；`0` 关闭 |
+| `presets` | `{}` | 自定义/覆盖预设表，键为 id，值为含 `factor` 及可选 `dragMode`/`jumpMode`/`fallDamageMode` 的对象 |
+
+配置说明：
+
+- 非法/缺失的枚举值回退默认；非有限或被超出范围的数值按上述 clamp 处理。
+- `presets` 中 `factor` 缺失/为 null/非有限值的项会被忽略并警告；id 会 trim 并转小写；同 id 覆盖内置预设。
+- 省略的选项字段和 `"inherit"` 都表示继承全局配置；无法识别的选项名警告并按继承处理。
+- 配置值会在启动时加载并写回规范化后的 JSON；修改配置文件后执行 `/gravityphysicslib reload`。
+
+自定义预设示例：
+
+```json
+{
+  "presets": {
+    "moon": {
+      "factor": 0.166,
+      "dragMode": "off",
+      "jumpMode": "constant_height",
+      "fallDamageMode": "calibrated"
+    },
+    "low_gravity": {
+      "factor": 0.5,
+      "dragMode": "vanilla"
+    }
+  }
+}
+```
+
+## 12. 持久化与缓存
+
+- 存档数据：`data/gravityphysicslib/world.dat`（`GravityWorldData`）保存激活标志、实体级状态（按实体 UUID 与优先级键）、全局默认层、各维度默认层。默认层与实体状态都保存其物理选项；无法识别的选项按继承处理。
+- 实体级状态的持久化受 `persistentEntityStates` 控制：关闭时状态只保存在内存中，服务器停止/重启时丢失。
+- 激活标志不可逆：一旦激活，`activate` 无操作并返回 `false`，不存在关闭 API 或命令。
+- 有效重力按实体缓存（默认 20 tick，可通过 `cacheTtlTicks` 配置）。实体被卸载/离开后缓存会保留到 TTL 或实体再次查询时的实例校验失败，并在定时扫描中被清理。
+- 以下操作会使相关缓存自动失效：设置/清除实体状态、设置/清除默认层、注册/注销 provider、激活、重载配置、服务器启动/停止、实体加入/离开；外部来源变化需手动调用失效 API。
+
+## 13. 命令
+
+游戏内命令由 GravityPhysicsLib 自动注册，权限为 Gamemaster（OP 2）。完整命令、参数和示例见 [COMMANDS.md](COMMANDS.md)。常用入口：
+
+```mcfunction
+/gravityphysicslib enable confirm
+/gravityphysicslib status
+/gravityphysicslib query @s
+/gravityphysicslib default global preset earth
+/gravityphysicslib state @e preset zero_g
+/gravityphysicslib reload
+```
+
+命令与 API 共用同一服务端状态，通过命令设置的状态可以立刻在 API 中读到。
+
+## 14. 客户端限制与已知限制
+
+- **客户端不是权威端**：客户端 `getEffectiveState` 和 `getEffectiveGravity` 返回 `VANILLA` / 零向量占位（未激活同样如此）。需要客户端显示状态的模组应在服务端查询并通过自己的同步通道发送。
+- **实体级状态不继承**：`setEntityState` 只影响指定实体；未来生成的实体（新刷怪、新掉落物）需要全局/维度默认层或你自己的生成事件监听。
+- **高速跳过**：跳过期间在玩家当前区块周围维护 5×5 局部加载锚点票（中心实体可 tick）并保留实体追踪，以支持鞘翅/烟花；停止、关闭开关、旁观、传送确认、换维度和退出时释放锚点。无区块期间的碰撞/落地仍走原版逻辑；旧起点的视距票会保留到恢复正常移动。该行为还未做完整游戏内验收。
+- **失重自动离地**只是在落地时给一次向上初速，离地后不再维持高度；0g 的实机手感与客户端预测尚未完成验收。
+- **缓存延迟**：依赖外部状态的 provider/`GravityComputeEvent` 监听器若未主动失效，最长延迟一个 `cacheTtlTicks`（默认 20 tick）。
+- **方向性重力**不在 0.1 的 API 范围内；`GravityVector` 目前只有向下方向结果。
+- **版本**：主构建钉选 MC 26.4；26.4.1 的兼容组合曾通过构建/服务端启动验证，但不随本版本一起分发，跨版本使用请自行匹配 Architectury/Fabric API/NeoForge 版本。
+- **许可证**：当前为测试分发版本，许可证尚未最终确定（`neoforge.mods.toml` 暂为 `All Rights Reserved`）。

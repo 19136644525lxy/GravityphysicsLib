@@ -1,66 +1,137 @@
 # GravityPhysicsLib
 
-面向 **Minecraft 26.4**（软兼容 26.4.1）的**现实重力系统 API 模组**，同时支持 **Fabric** 与 **NeoForge** 加载器，以 **Architectury API** 作为跨平台底座。
+**面向 Minecraft 26.4 的现实重力系统与 API 模组**，同时支持 **Fabric** 与 **NeoForge**，以 Architectury API 作为跨平台底座。它把“现实重力”作为一套可配置、可扩展、可持久化的实体物理层提供给玩家和其他模组：玩家、生物、掉落物、投射物等实体都能按统一的重力倍率运动。
 
-> **当前阶段：0.1.0-alpha 开发预览（2026-12-21）**。
-> Fabric 与 NeoForge 两端的 `build` 已通过；已落地对外 API、JSON 配置、单存档激活数据、命令树（含 `enable confirm` 二次确认、`query`、全局/维度默认命令）、持久化全局/维度默认层、玩家/生物的重力与阻力属性、非生物实体重力注入、客户端 S2C 重力同步（含箭、投掷物、羊驼唾沫、经验球、矿车等阻力覆盖）、每状态物理选项（`GravityState.options()` 可按状态覆盖阻力/跳跃/摔落，null 继承全局配置）、每实体有效重力缓存（默认 TTL 20 tick，状态/默认/provider/配置/激活/实体加入或离开时失效，提供手动失效 API），以及高速移动区块跳过逻辑（水平速度判定、移动前检测、传送确认后重置基线；跳过时保留实体追踪循环，并在玩家当前区块维护 5×5 局部加载锚点票（中心 ENTITY_TICKING）让附近的玩家、烟花与鞘翅继续工作；停下/关闭跳过/切换旁观/换维度/退出时释放锚点并恢复加载）。
-> 已完成的运行验证（均为本轮失重/预设改动之前的历史验证）：Fabric 26.4 与 NeoForge 26.4 服务端启动、存档保存/重载；Fabric 端通过 RCON 验证了旧命令树的 `status`、`activate`、`preset`、`custom`、`clear`、`reload`、`save-all` 命令，并观测到盔甲架在重力启用后持续加速下落（未做精确加速度标定）；新实体加入时立即应用重力属性；Fabric 与 NeoForge 在 26.4.1（Architectury 23.3.4、Fabric API 0.170.0+26.4.1、NeoForge 26.4.1.4-beta）下服务端启动通过；Fabric 26.4 `runClient` 已启动并进入单人世界，客户端成功注册 `gravityphysicslib:gravity_sync` S2C receiver，游戏内执行 `/gravityphysicslib status` 返回状态（未启用/默认参数），无模组报错（仅离线开发账号的认证警告）。加入局部锚点票后，Fabric 26.4 与 NeoForge 26.4 服务端再次启动成功，无 Mixin 注入错误。2026-12-21 失重/预设改动后的构建：43 个 common 单测全部通过，Fabric/NeoForge 双端 `build` 成功（新增失重离地、预设选项与预设配置逻辑尚未做游戏内实机验证）。
-> **尚未完成**：失重离地/新掉落物继承与自定义预设的实机验证（验证由用户负责）；新命令（`enable confirm`、`query`、`default`、命令 `options` 参数）、全局/维度默认层与传送 Mixin 的实机验证；高速移动跳过区块与鞘翅/烟花配合的实机验收、无区块期间碰撞/落地处理；发布检查。当前版本可以先用于构建和接入 API 试编译。
+> **当前版本：`0.1.0-alpha`（测试分发）**。构建已通过，`common` 模块 43 个单元测试全部通过；游戏内实机体验和视觉/手感仍建议在测试存档中自行验收（见[当前状态](#当前状态与验证)）。
 
-## 命名
+## 功能
 
-| 项 | 值 |
-|---|---|
-| 模组名 / 仓库名 | `GravityPhysicsLib`（用户选定；名称查重见 [查重报告](docs/DUPLICATE-CHECK.md)） |
-| 模组 ID | `gravityphysicslib` |
-| Java 包名 | `github.yifei.gravityphysicslib` |
-| 文档 | [总体规划](docs/PLAN.md) · [API 使用说明](docs/API.md) · [M0 技术调研](docs/RESEARCH.md) · [版本与镜像核对](docs/VERSIONS.md) · [名称与同类模组查重](docs/DUPLICATE-CHECK.md) |
+- **现实重力模式**：按存档启用地球重力（9.81 m/s²，约 0.024525 blocks/tick²）；该模式下玩家、生物与非生物实体统一使用物理重力。每个存档的激活状态**不可关闭**。
+- **重力状态与预设**：内置 `vanilla`、`earth`、`moon`、`mars`、`jupiter`、`zero_g`，支持自定义倍率、优先级、持续时间；可在配置文件增加或覆盖预设，并用命令为单个状态覆盖物理选项。
+- **实体级 / 默认层**：实体级状态只作用于选中的实体；`default global` 与 `default dimension` 提供持久化的全局/维度默认重力，决定以后生成的实体和新掉落物的行为。
+- **完整物理校准**：生物的重力、空气阻力、跳跃、摔落伤害通过属性与 Mixin 校准；非生物实体通过 `Entity.getGravity()` / `getAirDrag()` 注入；默认无空气阻力。
+- **失重（0g）自由漂浮**：站在地面的失重实体自动离地，之后在零重力下自由漂移（旁观、创造飞行、睡眠、乘客、`NoGravity` 除外）。
+- **高速区块跳过**：玩家高速水平移动时跳过途经区块的加载；跳过期间保留玩家所在区块的 5×5 局部加载锚点与实体追踪，让鞘翅与烟花继续正常工作；停下、传送、换维度或退出时恢复/释放。
+- **对模组友好**：提供 `GravityService`、`GravityProvider`、`GravityChangeEvent`、`GravityComputeEvent` 等 API，支持生命周期管理、默认层、每状态物理选项与有效重力缓存。
+- **持久化与配置**：存档数据保存在 `world.dat`，JSON 配置位于 `config/gravityphysicslib.json`，可通过 `/gravityphysicslib reload` 热重载。
 
-## 目标范围（第一期）
+## 当前状态与验证
 
-- **实体与玩家的现实重力**：现实重力模式开启后使用地球重力 9.81 m/s²（≈0.024525 blocks/tick²），覆盖玩家、生物与非生物实体。
-- **多种重力状态**：地球 1g、月球、火星、高重力、**失重（0g）**、自定义倍率等；支持按实体/维度/全局施加，支持持续时间与优先级。
-- **对外 API**：为其他模组提供读取/施加重力状态、注册重力来源（provider）的稳定接口。
-- **双平台**：Fabric + NeoForge 同一 `common` 代码库。
+- **已验证（构建与自动测试）**：Fabric / NeoForge 双端构建成功；43 个 `common` 单元测试通过（物理计算、配置解析与清洗、预设/选项、存档编解码、有效重力缓存、跳过状态机、同步负载等）；Fabric 与 NeoForge 26.4 服务端启动曾成功验证；Maven 本地发布已通过 `:fabric:publish` / `:neoforge:publish` 生成仓库产物。
+- **需要游戏内验收（由使用者负责）**：失重离地与自由漂浮手感、新掉落物继承默认层、自定义预设/命令 `options`、高速跳过与鞘翅/烟花配合、无区块期间碰撞与落地、客户端预测与多人场景。这些行为有单元测试或服务端启动验证，但尚未做完整实机验收，请在测试存档中确认。
+- **未包含**：方块重力、结构倒塌、方向性重力（向上/水平）和 26.4 以下版本的兼容；26.4.1 兼容组合曾用参数构建验证，当前发布不包含 26.4.1 产物。
 
-## 已确认的核心行为（用户，2026-12-21）
+## 环境要求
 
-- **默认保持原版重力**；在存档内通过命令启动“现实重力模式”，**单存档生效且启动后不可关闭**。
-- 以 GravityPhysicsLib 为前置的模组存在时，该存档**默认直接现实重力**。
-- 现实地球重力 `9.81 m/s²`；**跳跃与摔落伤害随重力变化校准**；**默认无空气阻力**。
-- 覆盖玩家、生物与**非生物实体**；不含方块重力。
-- 玩家**高速移动时跳过途经区块的加载**，停下后再加载附近区块（按水平位移测速；逻辑与单测已实现，实机行为与边界仍待验收。跳过期间只移动当前区块的 5×5 局部加载锚点，不推进正常视距玩家票；`ChunkMap.move` 的实体追踪循环保留，烟花与玩家所在区块保持 entity-ticking。已知限制：无区块期间的碰撞/落地仍走原版逻辑，可能穿过未加载地形；旧起点的视距票在停下前保持，因此不是全程只有 5×5 区块加载）。
-- **失重（0g）与自由漂浮**：有效重力为 0 且实体站在地面时，客户端和服务端在 `Entity.tick` 开头给实体一个向上的初速（配置 `zeroGravityLift`，默认 0.05 格/tick），使其离地；离地后保持零重力与默认无阻力，自由漂移（不会悬停在原地）。旁观/创造飞行/睡眠/乘客/`NoGravity` 实体不触发。实体级 `/gravityphysicslib state <targets> ...` 只作用于当前选中的实体；要让**之后新生成的实体（含新掉落物）**也受影响，使用 `/gravityphysicslib default global|dimension preset zero_g` 设置默认层。
-- **预设**：内置 `vanilla/earth/moon/mars/jupiter/zero_g`；可在 `config/gravityphysicslib.json` 的 `presets` 中增加自定义预设或覆盖同 id 内置预设（`factor`、`dragMode`、`jumpMode`、`fallDamageMode`），命令的 `options` 参数也可为单个状态覆盖物理选项。
+- Minecraft **26.4**；Java **25**。
+- Fabric：Fabric Loader `>=0.20.1`、Fabric API `0.169.4+26.4`、Architectury API `>=23.2.3 <24.0.0`。
+- NeoForge：NeoForge `26.4.0.32-beta` 这一 26.4 线、Architectury API `>=23.2.3 <24.0.0`。
+- 客户端和服务端都需要安装本模组，并安装对应加载器的 Architectury API / Fabric API 依赖。
 
-## 命令
+## 安装
 
-- `/gravityphysicslib enable`：提示不可关闭；`/gravityphysicslib enable confirm` 永久启用当前存档（`activate confirm` 为兼容别名）。
-- `/gravityphysicslib status`、`/gravityphysicslib query [target]`、`/gravityphysicslib reload`。
-- `/gravityphysicslib state <targets> preset <name> [options <opts>] [priority]`、`custom <factor> [options <opts>] [priority]`、`clear [priority]`。
-- `/gravityphysicslib default global|dimension preset <name> [options <opts>]`、`custom <factor> [options <opts>]`、`clear`（维度默认作用于命令所在维度）。
-- `<opts>` 逗号分隔：`drag=off|vanilla|inherit`、`jump=realistic|constant_height|inherit`、`fall=calibrated|vanilla|inherit`；`inherit`（或整个 `options inherit`）表示回退全局配置。
-- 示例：`/gravityphysicslib state @e preset zero_g`、`/gravityphysicslib default global preset zero_g`、`/gravityphysicslib state @e preset moon options drag=vanilla,jump=constant_height`。
+### 方式一：使用发布 jar
 
-## 构建与产物
+把对应加载器的 jar 放入 `mods/`（同时安装上方列出的依赖）：
+
+- Fabric：`GravityPhysicsLib-MC26.4-Fabric-0.1.0-alpha.jar`
+- NeoForge：`GravityPhysicsLib-MC26.4-NeoForge-0.1.0-alpha.jar`
+
+### 方式二：Maven 依赖（测试分发）
+
+Maven 仓库发布在仓库的 `maven` 分支，可通过以下地址访问：
+
+`https://raw.githubusercontent.com/19136644525lxy/GravityphysicsLib/maven/`
+
+Gradle 配置示例：
+
+```groovy
+repositories {
+    maven {
+        url = uri("https://raw.githubusercontent.com/19136644525lxy/GravityphysicsLib/maven/")
+    }
+}
+
+dependencies {
+    // Fabric（Architectury Loom）；仅编译期可改用 modCompileOnly
+    modImplementation "github.yifei.gravityphysicslib:gravityphysicslib-fabric:0.1.0-alpha"
+
+    // NeoForge（ModDevGradle 风格）；仅编译期可改用 compileOnly
+    implementation "github.yifei.gravityphysicslib:gravityphysicslib-neoforge:0.1.0-alpha"
+}
+```
+
+Maven 仓库只包含模组本体及其 POM；你的工程仍需自行声明 Architectury API、Fabric API / NeoForge 等加载器依赖。如果你使用 `compileOnly` / `modCompileOnly`，请同时在模组元数据中声明对 `gravityphysicslib` 的依赖。
+
+直接访问 jar 的路径示例：
+
+- `.../maven/github/yifei/gravityphysicslib/gravityphysicslib-fabric/0.1.0-alpha/gravityphysicslib-fabric-0.1.0-alpha.jar`
+- `.../maven/github/yifei/gravityphysicslib/gravityphysicslib-neoforge/0.1.0-alpha/gravityphysicslib-neoforge-0.1.0-alpha.jar`
+
+## 使用
+
+管理员可在游戏内执行命令（权限为 OP 2 / Gamemaster）：
+
+```mcfunction
+/gravityphysicslib enable confirm
+/gravityphysicslib status
+/gravityphysicslib default global preset earth
+/gravityphysicslib state @e preset zero_g
+```
+
+- `enable confirm` 会永久启用当前存档的现实重力；`enable` 只显示不可关闭的提示。
+- 用 `default global preset zero_g` 让整个存档（包括之后新生成的实体和新掉落物）失重；用 `state @e preset zero_g` 只影响当前选中的实体。
+- 命令的参数、选项串（`options drag=...` 等）和更多示例见 **[COMMANDS.md](COMMANDS.md)**。
+- 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度和自定义预设；修改后执行 `/gravityphysicslib reload`。
+
+## 给模组开发者的 API
+
+对外 API 位于 `github.yifei.gravityphysicslib.api` 包，入口是：
+
+```java
+GravityService gravity = GravityPhysicsLibApi.service();
+```
+
+API 文档（含依赖坐标、所有方法、优先级/默认层、Provider/事件、物理选项与失重行为、配置表、示例）见 **[API.md](API.md)**。
+
+## 从源码构建
+
+需要 Java 25 和项目自带的 Gradle Wrapper：
 
 ```bash
+# Windows: gradlew.bat build
 ./gradlew build
 ```
 
-构建成功后，两个加载器的产物分别在：
+构建产物：
 
 - `fabric/build/libs/GravityPhysicsLib-MC26.4-Fabric-0.1.0-alpha.jar`
 - `neoforge/build/libs/GravityPhysicsLib-MC26.4-NeoForge-0.1.0-alpha.jar`
 
-需要 Java 25，项目已固定使用 Minecraft 26.4 对应依赖；版本信息见 [docs/VERSIONS.md](docs/VERSIONS.md)。
+运行测试：
 
-26.4.1 兼容验证使用 `-P` 覆盖版本参数构建（`-Pminecraft_version=26.4.1 -Parchitectury_api_version=23.3.4 -Pfabric_api_version=0.170.0+26.4.1 -Pneoforge_version=26.4.1.4-beta`），产物名为 `GravityPhysicsLib-MC26.4.1-<Platform>-0.1.0-alpha.jar`；默认构建仍为 26.4 主版本。
+```bash
+./gradlew :common:test
+```
 
-## 非目标（本期不做）
+生成本地 Maven 仓库（发布用）：
 
-- 方块重力、结构倒塌、通用方块物理引擎。
-- 方向性重力（向上/横向）——仅作为远期候选，不在第一期承诺。
-- 面向 26.4 以下版本的兼容。
+```bash
+./gradlew :fabric:publish :neoforge:publish
+```
 
-详见 [docs/PLAN.md](docs/PLAN.md)。
+发布结果写入 `build/maven-repo/`（可用 `-PmavenRepoDir=<目录>` 指定其他输出目录）。本仓库的 `maven` 分支内容即由该目录生成。
+
+## 项目命名
+
+| 项 | 值 |
+|---|---|
+| 模组名 / 仓库名 | `GravityPhysicsLib` |
+| 模组 ID | `gravityphysicslib` |
+| Java 包 | `github.yifei.gravityphysicslib` |
+| 版本 | `0.1.0-alpha` |
+| API 版本 | `0.1` |
+
+## 许可证
+
+当前为测试分发版本，许可证尚未最终确定；NeoForge 元数据中的 `license` 暂为 `All Rights Reserved` 占位。正式引用、二次分发或发布前请先确认许可证。

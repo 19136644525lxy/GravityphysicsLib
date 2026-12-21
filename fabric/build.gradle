@@ -71,3 +71,26 @@ configurations {
         outgoing.artifact(shadowJar)
     }
 }
+
+publishing {
+    publications {
+        mavenFabric(MavenPublication) {
+            groupId = rootProject.maven_group
+            artifactId = 'gravityphysicslib-fabric'
+            version = project.version
+            artifact shadowJar
+            pom {
+                name = 'GravityPhysicsLib (Fabric)'
+                description = 'Realistic gravity library and API for Minecraft (Fabric).'
+                url = 'https://github.com/19136644525lxy/GravityphysicsLib'
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'distribution'
+            url = uri(project.findProperty('mavenRepoDir')
+                    ?: "${rootProject.layout.buildDirectory.get().asFile}/maven-repo")
+        }
+    }
+}
