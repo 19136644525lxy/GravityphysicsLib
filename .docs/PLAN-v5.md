@@ -1,6 +1,6 @@
 # GravityPhysicsLib 性能优化计划（PLAN-v5）
 
-状态：实现与验证完成，发布同步进行中。
+状态：实现、验证与发布同步完成。
 
 用户要求（原话）：翻转确实做的很好，就是性能还是得优化一下。
 
@@ -39,4 +39,6 @@
 
 ## 发布记录
 
-- 待提交与发布：main 提交、Maven `maven` 分支、既有 GitHub Release `v0.1.0-alpha` 资产同步。
+- 功能、测试与文档提交：`faba789 Optimize gravity hot paths and cache steering`（已推送 main；本计划文档状态提交随后推送）。
+- Maven `maven` 分支：`44f6201 Publish GravityPhysicsLib 0.1.0-alpha Maven artifacts with performance optimizations`（40 个文件，Fabric/NeoForge jar、sources、POM 与校验和）。
+- GitHub Release `v0.1.0-alpha`：标签指向 `faba789`；Fabric jar `140268` bytes、NeoForge jar `140280` bytes；说明包含性能优化项、60 个单测、480 实体基准与 RCON 冒烟结果。
