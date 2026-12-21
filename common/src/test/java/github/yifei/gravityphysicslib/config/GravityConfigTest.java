@@ -47,6 +47,7 @@ class GravityConfigTest {
         assertEquals(0.0, settings.terminalVelocity());
         assertEquals(0.05, settings.zeroGravityThrust());
         assertTrue(settings.zeroGravityMobWander());
+        assertTrue(settings.zeroGravityTumbling());
     }
 
     @Test
@@ -66,7 +67,8 @@ class GravityConfigTest {
                   "zeroGravityLift": -2.0,
                   "terminalVelocity": 9999.0,
                   "zeroGravityThrust": 2.0,
-                  "zeroGravityMobWander": false
+                  "zeroGravityMobWander": false,
+                  "zeroGravityTumbling": false
                 }
                 """);
 
@@ -85,6 +87,7 @@ class GravityConfigTest {
         assertEquals(1000.0, settings.terminalVelocity());
         assertEquals(1.0, settings.zeroGravityThrust());
         assertEquals(false, settings.zeroGravityMobWander());
+        assertEquals(false, settings.zeroGravityTumbling());
     }
 
     @Test

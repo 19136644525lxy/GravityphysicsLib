@@ -406,12 +406,14 @@ gravity.setEntityState(entity, moon, 20);
 
 - 当有效 `factor == 0`、实体站在地面且不处于旁观、乘客、睡眠、创造飞行、`NoGravity` 状态时，`Entity.tick` 开头会给实体一个向上的最小初速（由全局配置 `zeroGravityLift` 决定，默认 `0.05` 格/tick），使实体离开地面。
 - 一旦离地，不再有向上推力；实体保持零重力，按默认无空气阻力自由漂移（不会悬停）。
-- 客户端和服务端使用同一判断；活体通过 `GRAVITY` 属性判断是否为零重力，非活体通过服务端/客户端同步的重力值判断。
+- 客户端和服务端使用同一判断；客户端优先读取服务端同步载荷中每个实体的 `zeroGravity` 标志，活体在缺少同步项时回退到 `GRAVITY` 属性判断，非活体通过同步的重力值判断。
 - 如果全局 `dragMode=VANILLA`，离地后速度会衰减并可能在空中悬停。
 - 新生成的实体/新掉落物不会继承实体级 `state`，请用默认层实现“之后的实体也失重”。
-- **零重力自由移动**：活体在零重力下且不在旁观、乘客、睡眠、鞘翅滑翔、水/熔岩、创造飞行状态时，若存在移动输入（玩家的 WASD + Space/Shift，或生物 AI 产生的 `xxa`/`zza`/跳跃/潜行输入），会把移动输入转换成沿视线方向的三维推力：W/S 沿视线前后、A/D 按 yaw 左右、Space 向上、Shift 向下。推力系数为全局配置 `zeroGravityThrust`（默认 0.05），玩家速度上限 0.8 格/tick，AI 驱动下的生物上限 0.35 格/tick。该逻辑在 `LivingEntity.travel` 开头以 Mixin 拦截，客户端与服务端使用同一套公式。
-- **生物自主漂移**：服务端存活 `Mob` 在零重力下没有移动输入、非 `NoAI` 且配置 `zeroGravityMobWander=true`（默认）时，会按实体 UUID 与 `tickCount` 确定性地每 80 tick 获得一次小幅三维冲量（水平随机方向、垂直分量上限 0.35，冲量大小约为 `zeroGravityThrust` 的 0.4–0.8 倍），自主漂移最大速度 0.3 格/tick，不需要保存每实体状态。该逻辑在 `LivingEntity.aiStep` 末尾执行，因此重写了 `travel` 的生物（如恶魂）同样生效。玩家无输入时仍保持原版零重力漂移；`NoAI`、`NoGravity`、旁观、乘客、睡眠、鞘翅、水/熔岩中的生物不参与自主漂移。
-- 当前实现是**三维平移推力**，不控制身体滚转/俯仰；生物不会获得完整的三维寻路或飞行 AI，自主漂移只是无输入时的活动补充。
+- **零重力自由移动**：活体在零重力下且不在旁观、乘客、睡眠、鞘翅滑翔、水/熔岩、创造飞行状态时，若存在移动输入（玩家的 WASD + Space/Shift，或生物 AI 产生的 `xxa`/`zza`/跳跃/潜行输入），会把移动输入转换成沿视线方向的三维推力：W/S 沿视线前后、A/D 按 yaw 左右、Space 向上、Shift 向下。推力系数为全局配置 `zeroGravityThrust`（默认 0.05），玩家速度上限 0.8 格/tick；生物按移动类型限速：`GROUND` 0.28、`FLYING` 0.35、`AQUATIC` 0.22 格/tick，推力倍率分别为 1.0、1.2、0.85。该逻辑在 `LivingEntity.travel` 开头以 Mixin 拦截，客户端与服务端使用同一套公式。
+- **生物自主漂移**：服务端存活 `Mob` 在零重力下没有移动输入、非 `NoAI` 且配置 `zeroGravityMobWander=true`（默认）时，会按实体 UUID 与 `tickCount` 确定性地每 80 tick 获得一次小幅三维冲量（水平随机方向、垂直分量上限 0.35，冲量大小约为 `zeroGravityThrust` 的 0.4–0.8 倍），自主漂移按上述移动类型限速，不需要保存每实体状态。该逻辑在 `LivingEntity.aiStep` 末尾执行，因此重写了 `travel` 的生物（如恶魂）同样生效。玩家无输入时仍保持原版零重力漂移；`NoAI`、`NoGravity`、旁观、乘客、睡眠、鞘翅、水/熔岩中的生物不参与自主漂移。
+- **零重力生物目标追踪与避障**：若 `Mob` 已有原版 AI 目标（不主动新增仇恨），目标存活、非旁观、同维度且距离不超过 32 格，`travel` 开头会以目标中心为目标做三维追踪移动，距目标中心 0.75 格内停止推进；速度/推力按导航类型档位（`FlyingPathNavigation` → `FLYING`，`WaterBoundPathNavigation` → `AQUATIC`，其余 `GROUND`）限制。期望方向被方块阻挡时，`ZeroGravityMobSteering.avoidanceDirections` 提供向上、左右、斜上、向下候选方向，经 `level.clip(ClipContext(Block.COLLIDER, Fluid.NONE))` 选择首个无碰撞方向。无目标且无输入时留给 `aiStep` 末尾的自主漂移。
+- **失重视觉翻滚**：客户端 `LivingEntityRenderer` 在零重力下为非玩家存活活体计算由 UUID 与渲染年龄确定的翻滚角（持续绕 `Z` 轴 roll、±48° 内俯仰摆动、±18° 内 yaw 摆动），围绕碰撞箱中心应用；`LivingEntityRendererMixin` / `LivingEntityRenderStateMixin` 仅注册在 `gravityphysicslib.mixins.json` 的 `client` 列表。配置 `zeroGravityTumbling`（默认 `true`）可关闭。该姿态纯属客户端视觉，不改变碰撞箱、实体朝向、玩家相机或网络同步。
+- 当前实现是**三维平移推力 + 有界目标追踪/候选避障 + 视觉翻滚**，不控制玩家相机或物理滚转/俯仰姿态；生物不会获得完整的三维寻路或飞行 AI，自主漂移只是无输入时的活动补充。
 
 ### 10.3 终端速度
 
@@ -441,6 +443,7 @@ gravity.setEntityState(entity, moon, 20);
 | `terminalVelocity` | `0.0` | 全局最大下落速度（blocks/tick），范围 `0`–`1000`；`0` 表示禁用 |
 | `zeroGravityThrust` | `0.05` | 零重力下活体三维推力系数（blocks/tick²），范围 `[0, 1]`；`0` 关闭自由移动推力 |
 | `zeroGravityMobWander` | `true` | 零重力下无移动输入的服务端 `Mob` 是否周期性自主漂移；`false` 时仅保留自由漂浮与原有 AI 输入 |
+| `zeroGravityTumbling` | `true` | 零重力下非玩家活体是否显示客户端视觉翻滚/俯仰姿态；`false` 时无此视觉姿态 |
 | `presets` | `{}` | 自定义/覆盖预设表，键为 id，值为含 `factor` 及可选 `dragMode`/`jumpMode`/`fallDamageMode`/`terminalVelocity` 的对象 |
 
 配置说明：
@@ -477,6 +480,7 @@ gravity.setEntityState(entity, moon, 20);
 - 激活标志不可逆：一旦激活，`activate` 无操作并返回 `false`，不存在关闭 API 或命令。
 - 有效重力按实体缓存（默认 20 tick，可通过 `cacheTtlTicks` 配置）。当前维度存在区域时该维度跳过缓存，以保证跨区域边界立即切换；没有区域时按 TTL 缓存。实体被卸载/离开后缓存会保留到 TTL 或实体再次查询时的实例校验失败，并在定时扫描中被清理。
 - 以下操作会使相关缓存自动失效：设置/清除实体状态、设置/清除默认层、注册/注销 provider、激活、重载配置、服务器启动/停止、实体加入/离开；外部来源变化需手动调用失效 API。
+- 零重力与同步热路径优化：维度内区域解析先通过 `StoredZone.contains` 做零分配距离判断，只在选出最高优先级区域后调用一次 `toState`；构建客户端同步快照时每个实体只解析一次有效状态；零重力钩子在解析状态前先做配置、禁用状态与排除条件检查；目标追踪的避障只对零重力且有目标的生物执行候选射线探测。
 
 ## 13. 命令
 
@@ -501,7 +505,7 @@ gravity.setEntityState(entity, moon, 20);
 - **实体级状态不继承**：`setEntityState` 只影响指定实体；未来生成的实体（新刷怪、新掉落物）需要全局/维度默认层或你自己的生成事件监听。
 - **高速跳过**：跳过期间在玩家当前区块周围维护 5×5 局部加载锚点票（中心实体可 tick）并保留实体追踪，以支持鞘翅/烟花；停止、关闭开关、旁观、传送确认、换维度和退出时释放锚点。无区块期间的碰撞/落地仍走原版逻辑；旧起点的视距票会保留到恢复正常移动。该行为还未做完整游戏内验收。
 - **失重自动离地**只是在落地时给一次向上初速，离地后不再维持高度；0g 的实机手感与客户端预测尚未完成验收。
-- **零重力自由移动**目前是三维平移推力（沿视线 W/S、A/D 横移、Space/Shift 升降，最大 0.8 格/tick），不控制身体滚转/俯仰，也不为生物新增三维寻路 AI；生物仅使用自身已有移动输入。该行为的游戏内手感与多人同步效果仍需实机验收。
+- **零重力自由移动/追踪**目前是三维平移推力（沿视线 W/S、A/D 横移、Space/Shift 升降，玩家最大 0.8 格/tick）加上有界目标追踪与候选方向避障；不控制玩家相机或物理滚转/俯仰姿态，也不为生物新增完整三维寻路 AI。重写了 `travel` 且不调用父类实现的生物（如恶魂）仍会执行 `aiStep` 末尾的空闲自主漂移，但目标追踪可能不生效。客户端视觉翻滚由 `LivingEntityRendererMixin` 完成，尚未实机验收；该行为的游戏内手感与多人同步效果仍需实机验收。
 - **终端速度**在 `Entity.move` 处钳制并写回 `deltaMovement`，不改变重力加速度与 `getEffectiveAcceleration*`；鞘翅滑翔、水中/熔岩、创造飞行、旁观、乘客与 `NoGravity` 实体不受钳制；客户端依赖同步载荷的顶层默认值与 Entry 覆盖值。该行为尚未完成完整实机验收。
 - **重力区域**按当前维度持久化为球形区域（含边界），同 id 替换；同一维度存在区域时绕过有效缓存。区域跨维度、重启后的持久化与边界即时切换需在实机中确认。
 - **缓存延迟**：依赖外部状态的 provider/`GravityComputeEvent` 监听器若未主动失效，最长延迟一个 `cacheTtlTicks`（默认 20 tick）。

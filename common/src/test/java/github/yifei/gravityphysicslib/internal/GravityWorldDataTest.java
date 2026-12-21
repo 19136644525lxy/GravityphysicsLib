@@ -126,6 +126,9 @@ class GravityWorldDataTest {
         assertEquals("moon", zone.state().id());
         assertEquals(options, zone.toZone().state().options());
         assertEquals(0.75, zone.toZone().state().options().terminalVelocity());
+        assertTrue(zone.contains(10.5, 64.0, -3.5));
+        assertTrue(zone.contains(30.5, 64.0, -3.5));
+        assertFalse(zone.contains(30.6, 64.0, -3.5));
 
         GravityWorldData.StoredZone invalid = new GravityWorldData.StoredZone(
                 " ", Double.NaN, Double.NaN, Double.NaN, -2.0, 0, null);

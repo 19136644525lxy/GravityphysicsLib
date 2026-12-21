@@ -25,11 +25,17 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.entity.ai.navigation.WaterBoundPathNavigation;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -580,14 +586,19 @@ public final class GravityManager implements GravityService {
         }
         boolean sleeping = entity instanceof LivingEntity living && living.isSleeping();
         boolean flying = entity instanceof Player player && player.getAbilities().flying;
+        boolean noGravity = entity.isNoGravity();
+        boolean passenger = entity.isPassenger();
+        boolean spectator = entity.isSpectator();
+        boolean zeroGravity = !noGravity && !passenger && !spectator && !sleeping && !flying
+                && isZeroGravity(entity);
         if (!ZeroGravityLift.shouldLift(
                 entity.onGround(),
-                entity.isNoGravity(),
-                entity.isPassenger(),
-                entity.isSpectator(),
+                noGravity,
+                passenger,
+                spectator,
                 sleeping,
                 flying,
-                isZeroGravity(entity),
+                zeroGravity,
                 lift)) {
             return;
         }
@@ -598,11 +609,15 @@ public final class GravityManager implements GravityService {
         }
     }
 
-    private boolean isZeroGravity(Entity entity) {
+    public boolean isZeroGravity(Entity entity) {
         if (entity.isNoGravity()) {
             return false;
         }
         if (entity.level().isClientSide()) {
+            ClientGravity synced = clientGravity.get(entity.getUUID());
+            if (synced != null) {
+                return synced.zeroGravity();
+            }
             if (entity instanceof LivingEntity living) {
                 AttributeInstance gravity = living.getAttribute(Attributes.GRAVITY);
                 if (gravity == null) {
@@ -612,8 +627,7 @@ public final class GravityManager implements GravityService {
                 return modifier != null && modifier.amount() <= -1.0 + 1.0E-6
                         && gravity.getValue() <= 1.0E-9;
             }
-            Double custom = customGravity(entity);
-            return custom != null && custom == 0.0;
+            return false;
         }
         if (!(entity.level() instanceof ServerLevel serverLevel)) {
             return false;
@@ -667,9 +681,6 @@ public final class GravityManager implements GravityService {
      * keeps working unchanged.
      */
     public boolean applyZeroGravityFlight(LivingEntity entity, Vec3 input) {
-        if (!isZeroGravity(entity)) {
-            return false;
-        }
         if (entity.isPassenger() || entity.isSpectator() || entity.isSleeping()
                 || entity.isFallFlying() || entity.isInWater() || entity.isInLava()) {
             return false;
@@ -677,14 +688,49 @@ public final class GravityManager implements GravityService {
         if (entity instanceof Player player && player.getAbilities().flying) {
             return false;
         }
+        GravityConfig.Settings settings = GravityConfig.get();
+        double thrust = settings.zeroGravityThrust();
+        if (!(thrust > 0.0) || !Double.isFinite(thrust)) {
+            return false;
+        }
+        Mob mob = entity instanceof Mob m ? m : null;
+        LivingEntity target = mob != null && !mob.isNoAi() ? mob.getTarget() : null;
         boolean jump = entity.isJumping();
         boolean shift = entity.isShiftKeyDown();
         boolean hasInput = input.x != 0.0 || input.z != 0.0 || jump || shift;
-        if (!hasInput) {
+        boolean hasTarget = isValidPursuitTarget(mob, target);
+        if (!hasInput && !hasTarget) {
             return false;
         }
-        double thrust = GravityConfig.get().zeroGravityThrust();
-        if (thrust <= 0.0) {
+        if (!isZeroGravity(entity)) {
+            return false;
+        }
+        ZeroGravityMobSteering.Mobility mobility = mob == null ? null : classifyMob(mob);
+        Vec3 current = entity.getDeltaMovement();
+        if (mob != null && hasTarget) {
+            Vec3 from = centerOf(mob);
+            Vec3 toTarget = centerOf(target).subtract(from);
+            double stopDistance = ZeroGravityMobSteering.PURSUIT_STOP_DISTANCE;
+            if (toTarget.lengthSqr() > stopDistance * stopDistance) {
+                Vec3 pursuitDirection = safeSteeringDirection(mob, from, toTarget);
+                if (pursuitDirection != null) {
+                    double maxSpeed = ZeroGravityMobSteering.maxSpeed(mobility);
+                    double maxAcceleration = thrust
+                            * ZeroGravityMobSteering.thrustScale(mobility);
+                    Vec3 correction = pursuitDirection.scale(maxSpeed).subtract(current);
+                    if (correction.lengthSqr() > maxAcceleration * maxAcceleration) {
+                        correction = correction.normalize().scale(maxAcceleration);
+                    }
+                    Vec3 movement = current.add(correction);
+                    if (movement.lengthSqr() > maxSpeed * maxSpeed) {
+                        movement = movement.normalize().scale(maxSpeed);
+                    }
+                    moveZeroGravity(mob, movement);
+                    return true;
+                }
+            }
+        }
+        if (!hasInput) {
             return false;
         }
         Vec3 look = entity.getLookAngle();
@@ -696,30 +742,38 @@ public final class GravityManager implements GravityService {
         if (vertical != 0.0) {
             acceleration = acceleration.add(0.0, vertical * thrust, 0.0);
         }
-        Vec3 movement = entity.getDeltaMovement().add(acceleration);
-        double maxSpeed = entity instanceof Mob
-                ? ZERO_GRAVITY_MOB_MAX_SPEED : ZERO_GRAVITY_MAX_SPEED;
+        if (mob != null) {
+            acceleration = acceleration.scale(ZeroGravityMobSteering.thrustScale(mobility));
+        }
+        Vec3 movement = current.add(acceleration);
+        double maxSpeed = mob != null
+                ? ZeroGravityMobSteering.maxSpeed(mobility) : ZERO_GRAVITY_MAX_SPEED;
         if (movement.lengthSqr() > maxSpeed * maxSpeed) {
             movement = movement.normalize().scale(maxSpeed);
         }
-        entity.setDeltaMovement(movement);
-        entity.move(MoverType.SELF, movement);
+        moveZeroGravity(entity, movement);
         return true;
     }
 
     /** Server-side idle drift for mobs whose own AI supplies no movement input. */
     public void applyZeroGravityMobDrift(LivingEntity entity) {
-        if (!(entity instanceof Mob mob) || mob.level().isClientSide() || !mob.isAlive()
+        if (!(entity instanceof Mob mob)) {
+            return;
+        }
+        GravityConfig.Settings settings = GravityConfig.get();
+        if (!settings.zeroGravityMobWander() || mob.level().isClientSide() || !mob.isAlive()
                 || mob.isNoAi() || mob.isNoGravity() || mob.isPassenger() || mob.isSpectator()
-                || mob.isFallFlying() || mob.isInWater() || mob.isInLava()
-                || !isZeroGravity(mob) || !GravityConfig.get().zeroGravityMobWander()) {
+                || mob.isFallFlying() || mob.isInWater() || mob.isInLava()) {
             return;
         }
         if (mob.xxa != 0.0F || mob.zza != 0.0F || mob.isJumping() || mob.isShiftKeyDown()) {
             return;
         }
-        double thrust = GravityConfig.get().zeroGravityThrust();
-        if (thrust <= 0.0) {
+        double thrust = settings.zeroGravityThrust();
+        if (!(thrust > 0.0) || !Double.isFinite(thrust)) {
+            return;
+        }
+        if (!isZeroGravity(mob)) {
             return;
         }
         UUID uuid = mob.getUUID();
@@ -729,17 +783,74 @@ public final class GravityManager implements GravityService {
         if (impulse == null) {
             return;
         }
-        double maxSpeed = ZERO_GRAVITY_MOB_MAX_SPEED;
+        ZeroGravityMobSteering.Mobility mobility = classifyMob(mob);
+        double maxSpeed = ZeroGravityMobSteering.maxSpeed(mobility);
         Vec3 current = mob.getDeltaMovement();
         if (current.lengthSqr() >= maxSpeed * maxSpeed) {
             return;
         }
-        Vec3 movement = current.add(impulse.x(), impulse.y(), impulse.z());
+        Vec3 desired = new Vec3(impulse.x(), impulse.y(), impulse.z());
+        Vec3 safeDirection = safeSteeringDirection(mob, centerOf(mob), desired);
+        if (safeDirection == null) {
+            return;
+        }
+        double magnitude = Math.sqrt(desired.x() * desired.x()
+                + desired.y() * desired.y() + desired.z() * desired.z())
+                * ZeroGravityMobSteering.thrustScale(mobility);
+        Vec3 movement = current.add(safeDirection.scale(magnitude));
         if (movement.lengthSqr() > maxSpeed * maxSpeed) {
             movement = movement.normalize().scale(maxSpeed);
         }
-        mob.setDeltaMovement(movement);
-        mob.move(MoverType.SELF, movement);
+        moveZeroGravity(mob, movement);
+    }
+
+    private static boolean isValidPursuitTarget(Mob mob, LivingEntity target) {
+        return mob != null && target != null && target != mob && target.isAlive()
+                && !target.isSpectator() && target.level() == mob.level()
+                && mob.distanceToSqr(target) <= ZeroGravityMobSteering.PURSUIT_RANGE_SQR;
+    }
+
+    private static ZeroGravityMobSteering.Mobility classifyMob(Mob mob) {
+        PathNavigation navigation = mob.getNavigation();
+        if (navigation == null) {
+            return ZeroGravityMobSteering.Mobility.GROUND;
+        }
+        return ZeroGravityMobSteering.classify(
+                navigation instanceof FlyingPathNavigation,
+                navigation instanceof WaterBoundPathNavigation);
+    }
+
+    private static Vec3 centerOf(Entity entity) {
+        Vec3 position = entity.position();
+        return new Vec3(position.x, position.y + entity.getBbHeight() * 0.5, position.z);
+    }
+
+    private static void moveZeroGravity(Entity entity, Vec3 movement) {
+        entity.setDeltaMovement(movement);
+        entity.move(MoverType.SELF, movement);
+    }
+
+    /**
+     * Samples a short ray toward the desired direction and returns the first
+     * obstacle-free candidate from the avoidance fan.
+     */
+    private static Vec3 safeSteeringDirection(Mob mob, Vec3 from, Vec3 desired) {
+        List<ZeroGravityMobSteering.Direction> candidates =
+                ZeroGravityMobSteering.avoidanceDirections(desired.x, desired.y, desired.z);
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        double probe = Math.max(1.25, mob.getBbHeight() * 0.5 + 0.5);
+        Level level = mob.level();
+        for (ZeroGravityMobSteering.Direction direction : candidates) {
+            Vec3 to = from.add(direction.x() * probe, direction.y() * probe, direction.z() * probe);
+            BlockHitResult hit = level.clip(new ClipContext(
+                    from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob));
+            if (hit == null || hit.getType() == HitResult.Type.MISS) {
+                return new Vec3(direction.x(), direction.y(), direction.z());
+            }
+        }
+        return null;
     }
 
     /** Called by the S2C receiver after it is queued onto the client main thread. */
@@ -749,7 +860,7 @@ public final class GravityManager implements GravityService {
         for (GravitySyncPayload.Entry entry : payload.entries()) {
             next.put(entry.entityId(), new ClientGravity(
                     entry.customGravity(), entry.gravity(), entry.noAirDrag(),
-                    entry.terminalVelocity()));
+                    entry.terminalVelocity(), entry.zeroGravity()));
         }
         clientGravity = Map.copyOf(next);
     }
@@ -804,21 +915,30 @@ public final class GravityManager implements GravityService {
         if (!(player.level() instanceof ServerLevel level) || !isActive(level)) {
             return new GravitySyncPayload(entries, 0.0);
         }
+        GravityConfig.Settings settings = GravityConfig.get();
         for (Entity entity : level.getAllEntities()) {
             if (entity == player || entity.distanceToSqr(player) > SYNC_RADIUS_SQR) {
                 continue;
             }
-            Double customGravity = entity instanceof LivingEntity ? null : customGravity(entity);
-            boolean noAirDrag = !(entity instanceof LivingEntity) && useNoAirDrag(entity);
-            Double terminalOverride = getEffectiveState(entity).options().terminalVelocity();
-            if (customGravity == null && !noAirDrag && terminalOverride == null) {
+            GravityState state = getEffectiveState(entity);
+            boolean living = entity instanceof LivingEntity;
+            Double customGravity = !living && !entity.isNoGravity()
+                    ? state.acceleration() : null;
+            boolean noAirDrag = !living
+                    && resolveDragMode(state, settings) == GravityOptions.DragMode.OFF;
+            Double terminalOverride = state.options().terminalVelocity();
+            boolean zeroGravity = !entity.isNoGravity() && state.factor() == 0.0;
+            boolean includeForLiving = living && zeroGravity;
+            if (customGravity == null && !noAirDrag && terminalOverride == null
+                    && !includeForLiving) {
                 continue;
             }
             entries.add(new GravitySyncPayload.Entry(entity.getUUID(), customGravity != null,
-                    customGravity == null ? 0.0 : customGravity, noAirDrag, terminalOverride));
+                    customGravity == null ? 0.0 : customGravity, noAirDrag, terminalOverride,
+                    zeroGravity));
         }
         entries.sort(Comparator.comparing(GravitySyncPayload.Entry::entityId));
-        return new GravitySyncPayload(entries, GravityConfig.get().terminalVelocity());
+        return new GravitySyncPayload(entries, settings.terminalVelocity());
     }
 
     public double adjustFallDistance(Entity entity, double fallDistance) {
@@ -1051,7 +1171,7 @@ public final class GravityManager implements GravityService {
     }
 
     private record ClientGravity(boolean customGravity, double gravity, boolean noAirDrag,
-                                 Double terminalVelocity) {
+                                 Double terminalVelocity, boolean zeroGravity) {
     }
 
     private record ChunkAnchor(ServerLevel level, ChunkPos pos) {
@@ -1125,12 +1245,17 @@ public final class GravityManager implements GravityService {
         Map<String, GravityWorldData.StoredZone> zones = data.getZones().get(dimension);
         if (zones != null) {
             Vec3 position = entity.position();
+            GravityWorldData.StoredZone winner = null;
+            int winnerPriority = best.priority();
             for (GravityWorldData.StoredZone stored : zones.values()) {
-                GravityZone zone = stored.toZone();
-                if (zone.contains(position.x, position.y, position.z)
-                        && zone.state().priority() > best.priority()) {
-                    best = zone.state();
+                if (stored.priority() > winnerPriority
+                        && stored.contains(position.x, position.y, position.z)) {
+                    winner = stored;
+                    winnerPriority = stored.priority();
                 }
+            }
+            if (winner != null) {
+                best = winner.state().toState(winnerPriority);
             }
         }
         // With zero or one provider there is nothing to sort; avoid allocating

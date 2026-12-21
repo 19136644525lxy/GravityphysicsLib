@@ -176,6 +176,14 @@ public final class GravityWorldData extends SavedData {
             return new GravityZone(id, x, y, z, radius, state.toState(priority));
         }
 
+        /** Allocation-free containment test used by the per-tick resolution path. */
+        public boolean contains(double px, double py, double pz) {
+            double dx = px - x;
+            double dy = py - y;
+            double dz = pz - z;
+            return dx * dx + dy * dy + dz * dz <= radius * radius;
+        }
+
         public static StoredZone from(GravityZone zone) {
             GravityState value = zone.state();
             return new StoredZone(zone.id(), zone.x(), zone.y(), zone.z(), zone.radius(),

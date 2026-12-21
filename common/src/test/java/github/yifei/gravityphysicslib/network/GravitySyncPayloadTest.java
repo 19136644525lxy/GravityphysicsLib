@@ -19,10 +19,10 @@ class GravitySyncPayloadTest {
             GravitySyncPayload payload = new GravitySyncPayload(List.of(
                     new GravitySyncPayload.Entry(
                             UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                            true, 0.024525, true, 0.3),
+                            true, 0.024525, true, 0.3, true),
                     new GravitySyncPayload.Entry(
                             UUID.fromString("00000000-0000-0000-0000-000000000002"),
-                            false, 0.0, true, null)
+                            false, 0.0, true, null, false)
             ), 0.6);
             GravitySyncPayload.CODEC.encode(buffer, payload);
 
@@ -80,6 +80,7 @@ class GravitySyncPayloadTest {
             terminalBuffer.writeBoolean(false);
             terminalBuffer.writeBoolean(true);
             terminalBuffer.writeDouble(-1.0);
+            terminalBuffer.writeBoolean(false);
             assertThrows(IllegalArgumentException.class,
                     () -> GravitySyncPayload.CODEC.decode(terminalBuffer));
         } finally {

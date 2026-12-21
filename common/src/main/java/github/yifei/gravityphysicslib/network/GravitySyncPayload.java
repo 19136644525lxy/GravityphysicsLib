@@ -12,17 +12,23 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Server-to-client snapshot of gravity data for non-living entities.
- * Living entities are synchronized by the vanilla attribute packet.
+ * Server-to-client snapshot of gravity data. Physics for living entities is
+ * driven by attribute modifiers, while this snapshot carries the zero-gravity
+ * flag used by client-side rendering and the non-living overrides.
  */
 public record GravitySyncPayload(List<Entry> entries,
                                  double defaultTerminalVelocity) implements CustomPacketPayload {
     private static final int MAX_ENTRIES = 200_000;
 
     public record Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
-                        Double terminalVelocity) {
+                        Double terminalVelocity, boolean zeroGravity) {
+        public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
+                     Double terminalVelocity) {
+            this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, false);
+        }
+
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag) {
-            this(entityId, customGravity, gravity, noAirDrag, null);
+            this(entityId, customGravity, gravity, noAirDrag, null, false);
         }
 
         public Entry {
@@ -77,6 +83,7 @@ public record GravitySyncPayload(List<Entry> entries,
             if (entry.terminalVelocity() != null) {
                 buffer.writeDouble(entry.terminalVelocity());
             }
+            buffer.writeBoolean(entry.zeroGravity());
         }
     }
 
@@ -96,8 +103,9 @@ public record GravitySyncPayload(List<Entry> entries,
             }
             boolean noAirDrag = buffer.readBoolean();
             Double terminalVelocity = buffer.readBoolean() ? buffer.readDouble() : null;
+            boolean zeroGravity = buffer.readBoolean();
             entries.add(new Entry(entityId, customGravity, gravity, noAirDrag,
-                    terminalVelocity));
+                    terminalVelocity, zeroGravity));
         }
         return new GravitySyncPayload(entries, defaultTerminalVelocity);
     }

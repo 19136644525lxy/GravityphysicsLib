@@ -106,14 +106,17 @@
 - `/gravityphysicslib status`：显示是否已激活实际重力、默认层、当前维度的物理模式、高速区块跳过、终端速度（格/tick）和区域数量。激活状态为“未启用”时返回码为 0。
 - `/gravityphysicslib query`：显示激活状态、全局/当前维度默认、配置回退倍率的加速（blocks/tick² 与 m/s²）、终端速度（格/tick）和当前维度区域数量。
 - `/gravityphysicslib query @s`：显示目标实体的有效状态 id、倍率、实际加速度（blocks/tick² 与 m/s²）、终端速度、优先级以及存档是否已启用。
-- `/gravityphysicslib reload`：重新读取配置文件（包括 `presets`、`zeroGravityLift`、`terminalVelocity`、`zeroGravityThrust`、`cacheTtlTicks` 等）；不会重新读取存档数据。修改配置后需要执行。
+- `/gravityphysicslib reload`：重新读取配置文件（包括 `presets`、`zeroGravityLift`、`terminalVelocity`、`zeroGravityThrust`、`zeroGravityMobWander`、`zeroGravityTumbling`、`cacheTtlTicks` 等）；不会重新读取存档数据。修改配置后需要执行。
 
 ## 生效条件与注意事项
 
 - 所有重力状态、区域和终端速度只有在当前存档已启用现实重力后才会生效；未启用时实体保持原版重力，`query`/`status` 会显示“未启用”。
 - **终端速度**：在实体实际移动前（`Entity.move`）把向下位移钳制到当前有效终端速度并写回速度；向上和水平运动不受影响。水中/熔岩、创造飞行、旁观、乘客、鞘翅滑翔、`NoGravity` 实体不钳制。终端速度为 `0` 或全局 `terminalVelocity=0` 且状态未覆盖时禁用。
 - **失重（`factor=0`）自动离地**：站在地面的实体（非旁观、非乘客、非睡眠、非创造飞行、无 `NoGravity`）会按 `zeroGravityLift`（默认 0.05 格/tick）获得向上初速离地，之后在零重力与默认无阻力下自由漂移；它不会悬停在原地。可把配置 `zeroGravityLift` 设为 `0` 关闭自动离地。
-- **失重自由移动**：活体在零重力下且不在旁观/乘客/睡眠/鞘翅/水/熔岩/创造飞行状态时，若提供移动输入（玩家或 AI 的 `xxa`/`zza`/跳跃/潜行），按视线方向施加三维推力：W/S 沿视线前后、A/D 按 yaw 横移、Space 上升、Shift 下降；玩家最大速度 0.8 格/tick，AI 驱动生物最大速度 0.35 格/tick，推力系数为配置 `zeroGravityThrust`（默认 0.05）。没有输入时玩家保留原版零重力漂移；服务端 `Mob` 在 `zeroGravityMobWander=true`（默认）、非 `NoAI` 时每 80 tick 获得一次由 UUID 与 tick 确定的随机方向小冲量，自主漂移最大速度 0.3 格/tick，因此不会原地静止（`NoAI`、`NoGravity`、旁观、乘客、睡眠、鞘翅、水/熔岩中除外）。生物仍不会获得完整的三维寻路 AI；也没有身体滚转/俯仰控制。
+- **失重自由移动**：活体在零重力下且不在旁观/乘客/睡眠/鞘翅/水/熔岩/创造飞行状态时，若提供移动输入（玩家或 AI 的 `xxa`/`zza`/跳跃/潜行），按视线方向施加三维推力：W/S 沿视线前后、A/D 按 yaw 横移、Space 上升、Shift 下降；玩家最大速度 0.8 格/tick，生物按移动类型限速：地面 0.28、飞行 0.35、水生 0.22 格/tick（推力倍率分别为 1.0、1.2、0.85），推力系数为配置 `zeroGravityThrust`（默认 0.05）。没有输入时玩家保留原版零重力漂移；服务端 `Mob` 在 `zeroGravityMobWander=true`（默认）、非 `NoAI` 时每 80 tick 获得一次由 UUID 与 tick 确定的随机方向小冲量，自主漂移按相同移动档位限速，因此不会原地静止（`NoAI`、`NoGravity`、旁观、乘客、睡眠、鞘翅、水/熔岩中除外）。
+- **零重力生物追踪与避障**：若 `Mob` 已通过原版 AI 拥有目标（不主动新增仇恨），目标存活、同维度且距离不超过 32 格，会沿目标中心方向施加三维追踪移动；距目标中心不超过 0.75 格时停止推进。前进方向被方块阻挡时，会在向上、左右、斜上与向下等候选方向中探测（`ClipContext.Block.COLLIDER`）并选择首个无碰撞方向；仅对零重力且有目标/空闲冲量触发的生物执行射线探测。移动类型由 `FlyingPathNavigation`/`WaterBoundPathNavigation` 判断。
+- **失重视觉翻滚**：零重力下非玩家的存活活体在客户端渲染时获得由 UUID 与渲染年龄确定的持续翻滚、摆动俯仰和轻微 yaw 摆动（围绕碰撞箱中心应用）；可通过配置 `zeroGravityTumbling`（默认 `true`）关闭。该姿态只是客户端视觉，不改变碰撞箱、实体朝向或玩家相机，也不影响服务端移动判定。
+- **边界**：生物仍不会获得完整的三维寻路 AI；追踪使用简单的目标方向与候选避障，而不是全局寻路；玩家相机不会滚转，实体没有物理滚转/俯仰碰撞姿态。
 - 实体级 `state` 的选项、默认层、持续时间与重力区域会随存档写入 `data/gravityphysicslib/world.dat`；实体状态是否持久化受配置 `persistentEntityStates` 控制。区域按维度保存，旧存档缺少区域字段时按空处理。
 - 当前维度存在区域时会绕过有效重力缓存，保证跨边界立即切换；没有区域时仍使用 `cacheTtlTicks`（默认 20 tick）。
 - 修改实体状态会触发 API 的 `GravityChangeEvent`；被事件取消时命令仍会报告应用数量，但实际状态不变。
