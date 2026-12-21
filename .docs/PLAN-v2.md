@@ -1,6 +1,6 @@
 # GravityPhysicsLib 第二阶段规划（v2）
 
-> 状态：功能实现与 Fabric / NeoForge 双端冒烟验证已完成，正在收尾文档、提交与发布。本文档位于仓库 `.docs/`，不被 `.gitignore` 忽略。
+> 状态：功能实现、Fabric / NeoForge 双端冒烟验证、文档更新、main 推送、Maven `maven` 分支发布与 GitHub Release 资产更新均已完成。本文档位于仓库 `.docs/`，不被 `.gitignore` 忽略。
 > 前置：v0.1.0-alpha 已具备现实重力激活、实体状态/默认层/provider、每状态物理选项、零重力离地漂浮、区块跳过、本地化与 Maven/GitHub 发布。
 
 ## 1. 本阶段目标（按顺序）
@@ -108,4 +108,5 @@
 - `common` 单元测试：48 个测试通过（GravityPhysicsTest 8、GravityZoneTest 3、GravityConfigTest 4、ChunkSkipTrackerTest 9、EffectiveGravityCacheTest 5、GravityManagerOptionsTest 3、GravityOptionParserTest 3、GravityWorldDataTest 7、ZeroGravityLiftTest 3、GravitySyncPayloadTest 3），0 失败。
 - NeoForge 26.4 与 Fabric 26.4 服务端 RCON 冒烟均输出 `ALL CHECKS PASSED`：status/query 显示 m/s²、终端速度与区域数量；`custom 3.71 mps2` 换算；超过 40 倍地球重力被拒绝；`terminal=0.1` 将 0.5 秒下落钳制在约 1 格（0.1 格/tick），非法 `terminal=2000` 被拒绝；区域按优先级覆盖/外部回退、`zone list/remove/clear`、reload 均通过。测试世界与临时 server.properties 已还原/删除。
 - 终端速度结果通过 `@ModifyVariable` 在 `Entity.move` 头部钳制并写回 `deltaMovement`，避免终端速度移除后速度突变。
+- 发布记录：main 提交 `abbfeef` 已推送；Maven `maven` 分支提交 `05699d1` 已更新（40 个文件）；既有 Release `v0.1.0-alpha` 已删除后以同名标签重建，标签指向 `abbfeef`，上传的 Fabric jar 为 118894 字节、NeoForge jar 为 118905 字节；raw Maven POM 地址返回 HTTP 200。
 - 仍需用户实机验收：零重力三维移动手感与多人同步、生物零重力表现、终端速度与鞘翅/载具/流体的组合、跨维度区域持久化与边界切换、客户端预测。
