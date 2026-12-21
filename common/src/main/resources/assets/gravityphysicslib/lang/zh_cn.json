@@ -52,5 +52,19 @@
   "gravityphysicslib.option.error.drag": "drag 只能为 off、vanilla 或 inherit：%s",
   "gravityphysicslib.option.error.jump": "jump 只能为 realistic、constant_height 或 inherit：%s",
   "gravityphysicslib.option.error.fall": "fall 只能为 calibrated、vanilla 或 inherit：%s",
-  "gravityphysicslib.option.error.terminal": "terminal 必须为 0 到 1000（格/tick）之间的有限数值，或 inherit：%s"
+  "gravityphysicslib.option.error.terminal": "terminal 必须为 0 到 1000（格/tick）之间的有限数值，或 inherit：%s",
+
+  "gravityphysicslib.config.title": "GravityPhysicsLib 设置",
+  "gravityphysicslib.config.tumbling": "零重力翻滚",
+  "gravityphysicslib.config.camera_roll": "第一人称相机翻滚",
+  "gravityphysicslib.config.mob_wander": "零重力生物自主漂移",
+  "gravityphysicslib.config.mob_aggro": "敌对生物主动索敌",
+  "gravityphysicslib.config.mob_pathfinding": "三维寻路",
+  "gravityphysicslib.config.thrust": "零重力推力",
+  "gravityphysicslib.config.lift": "零重力抬升",
+  "gravityphysicslib.config.aggro_range": "索敌范围（格）",
+  "gravityphysicslib.config.slider.label": "%s：%s",
+  "gravityphysicslib.config.hint": "单人存档保存后立即生效；多人服务器需管理员重新加载配置。",
+  "gravityphysicslib.config.save": "保存",
+  "gravityphysicslib.config.cancel": "取消"
 }

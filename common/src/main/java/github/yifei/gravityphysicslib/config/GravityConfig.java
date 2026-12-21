@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /** JSON configuration stored in config/gravityphysicslib.json. */
 public final class GravityConfig {
@@ -174,6 +175,7 @@ public final class GravityConfig {
     private static final int CONFIG_VERSION = 2;
     private static volatile Settings settings = fromData(new Data());
     private static volatile Map<String, GravityState> customPresets = Map.of();
+    private static volatile Data lastData = copyDataInternal(new Data());
     private static Path configPath;
 
     private GravityConfig() {
@@ -195,18 +197,19 @@ public final class GravityConfig {
                         data = parsed;
                     }
                 }
-                if (data.configVersion == null || data.configVersion < CONFIG_VERSION) {
-                    data.zeroGravityCameraRoll = false;
-                    data.configVersion = CONFIG_VERSION;
-                }
-                Files.createDirectories(configPath.getParent());
-                Files.writeString(configPath, GSON.toJson(data));
             } catch (IOException | JsonParseException exception) {
                 LOGGER.error("Could not read or write {}; using defaults", configPath, exception);
+                data = new Data();
             }
         }
+        if (data.configVersion == null || data.configVersion < CONFIG_VERSION) {
+            data.zeroGravityCameraRoll = false;
+            data.configVersion = CONFIG_VERSION;
+        }
+        writeConfig(data);
         settings = fromData(data);
         customPresets = parsePresets(data.presets);
+        lastData = copyDataInternal(data);
         return settings;
     }
 
@@ -217,6 +220,84 @@ public final class GravityConfig {
     /** Custom presets from the config, keyed by lower-case id; these override built-in presets. */
     public static Map<String, GravityState> customPresets() {
         return customPresets;
+    }
+
+    /**
+     * Returns an independent copy of the configuration currently on disk and in
+     * memory. Editors such as the ModMenu screen mutate this copy and only
+     * persist it through {@link #applyData(Data)}.
+     */
+    public static synchronized Data copyData() {
+        return copyDataInternal(lastData);
+    }
+
+    /** Validates, applies and persists an edited configuration. */
+    public static synchronized Settings applyData(Data data) {
+        Objects.requireNonNull(data, "data");
+        Data copy = copyDataInternal(data);
+        copy.configVersion = CONFIG_VERSION;
+        settings = fromData(copy);
+        customPresets = parsePresets(copy.presets);
+        lastData = copy;
+        writeConfig(copy);
+        return settings;
+    }
+
+    private static Data copyDataInternal(Data source) {
+        Data target = new Data();
+        if (source == null) {
+            return target;
+        }
+        target.configVersion = source.configVersion;
+        target.autoActivateForDependents = source.autoActivateForDependents;
+        target.defaultFactor = source.defaultFactor;
+        target.dragMode = source.dragMode;
+        target.jumpMode = source.jumpMode;
+        target.fallDamageMode = source.fallDamageMode;
+        target.chunkSkipEnabled = source.chunkSkipEnabled;
+        target.highSpeedThreshold = source.highSpeedThreshold;
+        target.stopSpeedThreshold = source.stopSpeedThreshold;
+        target.stopTicks = source.stopTicks;
+        target.persistentEntityStates = source.persistentEntityStates;
+        target.cacheTtlTicks = source.cacheTtlTicks;
+        target.zeroGravityLift = source.zeroGravityLift;
+        target.terminalVelocity = source.terminalVelocity;
+        target.zeroGravityThrust = source.zeroGravityThrust;
+        target.zeroGravityMobWander = source.zeroGravityMobWander;
+        target.zeroGravityTumbling = source.zeroGravityTumbling;
+        target.zeroGravityCameraRoll = source.zeroGravityCameraRoll;
+        target.zeroGravityMobAggro = source.zeroGravityMobAggro;
+        target.zeroGravityMobAggroRange = source.zeroGravityMobAggroRange;
+        target.zeroGravityMobPathfinding = source.zeroGravityMobPathfinding;
+        target.presets = new LinkedHashMap<>();
+        if (source.presets != null) {
+            for (Map.Entry<String, PresetData> entry : source.presets.entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null) {
+                    continue;
+                }
+                PresetData value = entry.getValue();
+                PresetData copy = new PresetData();
+                copy.factor = value.factor;
+                copy.dragMode = value.dragMode;
+                copy.jumpMode = value.jumpMode;
+                copy.fallDamageMode = value.fallDamageMode;
+                copy.terminalVelocity = value.terminalVelocity;
+                target.presets.put(entry.getKey(), copy);
+            }
+        }
+        return target;
+    }
+
+    private static void writeConfig(Data data) {
+        if (configPath == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(configPath.getParent());
+            Files.writeString(configPath, GSON.toJson(data));
+        } catch (IOException exception) {
+            LOGGER.error("Could not write {}", configPath, exception);
+        }
     }
 
     private static Settings fromData(Data data) {

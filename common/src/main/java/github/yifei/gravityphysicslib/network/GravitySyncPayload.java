@@ -22,21 +22,31 @@ public record GravitySyncPayload(List<Entry> entries,
 
     public record Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
                         Double terminalVelocity, boolean zeroGravity,
-                        Float postureYaw, Float posturePitch, Float postureRoll) {
+                        Float postureYaw, Float posturePitch, Float postureRoll,
+                        Float postureYawRate, Float posturePitchRate,
+                        Float postureRollRate) {
+        public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
+                     Double terminalVelocity, boolean zeroGravity,
+                     Float postureYaw, Float posturePitch, Float postureRoll) {
+            this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, zeroGravity,
+                    postureYaw, posturePitch, postureRoll, null, null, null);
+        }
+
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
                      Double terminalVelocity, boolean zeroGravity) {
             this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, zeroGravity,
-                    null, null, null);
+                    null, null, null, null, null, null);
         }
 
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
                      Double terminalVelocity) {
             this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, false,
-                    null, null, null);
+                    null, null, null, null, null, null);
         }
 
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag) {
-            this(entityId, customGravity, gravity, noAirDrag, null, false, null, null, null);
+            this(entityId, customGravity, gravity, noAirDrag, null, false,
+                    null, null, null, null, null, null);
         }
 
         public Entry {
@@ -52,6 +62,15 @@ public record GravitySyncPayload(List<Entry> entries,
                     || !Float.isFinite(postureYaw) || !Float.isFinite(posturePitch)
                     || !Float.isFinite(postureRoll))) {
                 throw new IllegalArgumentException("Invalid synced mob posture");
+            }
+            boolean hasAnyRate = postureYawRate != null || posturePitchRate != null
+                    || postureRollRate != null;
+            boolean hasAllRates = postureYawRate != null && posturePitchRate != null
+                    && postureRollRate != null;
+            if (hasAnyRate && (!hasAllRates || !hasAllPosture
+                    || !Float.isFinite(postureYawRate) || !Float.isFinite(posturePitchRate)
+                    || !Float.isFinite(postureRollRate))) {
+                throw new IllegalArgumentException("Invalid synced mob angular rate");
             }
         }
     }
@@ -109,6 +128,13 @@ public record GravitySyncPayload(List<Entry> entries,
                 buffer.writeFloat(entry.posturePitch());
                 buffer.writeFloat(entry.postureRoll());
             }
+            boolean hasRates = entry.postureYawRate() != null;
+            buffer.writeBoolean(hasRates);
+            if (hasRates) {
+                buffer.writeFloat(entry.postureYawRate());
+                buffer.writeFloat(entry.posturePitchRate());
+                buffer.writeFloat(entry.postureRollRate());
+            }
         }
     }
 
@@ -137,8 +163,17 @@ public record GravitySyncPayload(List<Entry> entries,
                 posturePitch = buffer.readFloat();
                 postureRoll = buffer.readFloat();
             }
+            Float postureYawRate = null;
+            Float posturePitchRate = null;
+            Float postureRollRate = null;
+            if (buffer.readBoolean()) {
+                postureYawRate = buffer.readFloat();
+                posturePitchRate = buffer.readFloat();
+                postureRollRate = buffer.readFloat();
+            }
             entries.add(new Entry(entityId, customGravity, gravity, noAirDrag,
-                    terminalVelocity, zeroGravity, postureYaw, posturePitch, postureRoll));
+                    terminalVelocity, zeroGravity, postureYaw, posturePitch, postureRoll,
+                    postureYawRate, posturePitchRate, postureRollRate));
         }
         return new GravitySyncPayload(entries, defaultTerminalVelocity);
     }

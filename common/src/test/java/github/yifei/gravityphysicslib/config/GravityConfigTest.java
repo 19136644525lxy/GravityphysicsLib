@@ -190,4 +190,52 @@ class GravityConfigTest {
         assertNull(GravityPresets.byId("bad_terminal").orElseThrow().options().terminalVelocity());
         assertTrue(GravityPresets.all().containsKey("super"));
     }
+
+    @Test
+    void copyAndApplyDataPersistsEditsAndCopiesPresetsDeeply() throws IOException {
+        Path configDir = tempDir.resolve("screen");
+        Files.createDirectories(configDir);
+        Files.writeString(configDir.resolve("gravityphysicslib.json"), """
+                {
+                  "configVersion": 2,
+                  "presets": {
+                    "moon": {
+                      "factor": 0.2
+                    }
+                  }
+                }
+                """);
+        GravityConfig.load(configDir);
+
+        GravityConfig.Data copy = GravityConfig.copyData();
+        copy.zeroGravityTumbling = false;
+        copy.zeroGravityCameraRoll = true;
+        copy.zeroGravityThrust = 0.33;
+        copy.zeroGravityMobAggroRange = 48.0;
+        copy.zeroGravityMobPathfinding = false;
+        copy.presets.clear();
+        // The stored snapshot and live presets are untouched until applyData.
+        assertEquals(0.2, GravityConfig.customPresets().get("moon").factor());
+
+        GravityConfig.Settings applied = GravityConfig.applyData(copy);
+
+        assertFalse(applied.zeroGravityTumbling());
+        assertTrue(applied.zeroGravityCameraRoll());
+        assertEquals(0.33, applied.zeroGravityThrust());
+        assertEquals(48.0, applied.zeroGravityMobAggroRange());
+        assertFalse(applied.zeroGravityMobPathfinding());
+        assertTrue(GravityConfig.customPresets().isEmpty());
+        String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
+        assertTrue(saved.contains("\"configVersion\": 2"));
+        assertTrue(saved.contains("\"zeroGravityTumbling\": false"));
+        assertTrue(saved.contains("\"zeroGravityCameraRoll\": true"));
+        assertTrue(saved.contains("\"zeroGravityMobAggroRange\": 48.0"));
+
+        // Mutating the caller's data or a later copy must not leak into stored state.
+        copy.zeroGravityTumbling = true;
+        GravityConfig.Data fresh = GravityConfig.copyData();
+        assertFalse(fresh.zeroGravityTumbling);
+        fresh.presets.put("moon", new GravityConfig.PresetData());
+        assertTrue(GravityConfig.copyData().presets.isEmpty());
+    }
 }

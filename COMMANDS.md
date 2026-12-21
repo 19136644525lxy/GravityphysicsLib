@@ -107,6 +107,7 @@
 - `/gravityphysicslib query`：显示激活状态、全局/当前维度默认、配置回退倍率的加速（blocks/tick² 与 m/s²）、终端速度（格/tick）和当前维度区域数量。
 - `/gravityphysicslib query @s`：显示目标实体的有效状态 id、倍率、实际加速度（blocks/tick² 与 m/s²）、终端速度、优先级以及存档是否已启用。
 - `/gravityphysicslib reload`：重新读取配置文件（包括 `presets`、`zeroGravityLift`、`terminalVelocity`、`zeroGravityThrust`、`zeroGravityMobWander`、`zeroGravityTumbling`、`zeroGravityCameraRoll`（默认关闭）、`zeroGravityMobAggro`、`zeroGravityMobAggroRange`、`zeroGravityMobPathfinding`、`cacheTtlTicks` 等）；不会重新读取存档数据。修改配置后需要执行。
+- **Fabric ModMenu 配置界面**：客户端安装 ModMenu 后，可在模组列表打开本模组的配置界面。可切换翻滚、相机翻滚、自主漂移、主动索敌、三维寻路，并用滑块调整零重力推力（0–1）、离地速度（0–1）和主动索敌范围（4–64 格）。界面修改的是客户端本地 `config/gravityphysicslib.json`；保存时写回配置并设为 `configVersion=2`，单人游戏会对集成服务端热重载。多人服务器不会远程修改服务端配置，需在服务端修改后执行 `/gravityphysicslib reload`。预设仍通过 JSON 或命令编辑。
 
 ## 生效条件与注意事项
 
@@ -115,8 +116,8 @@
 - **失重（`factor=0`）自动离地**：站在地面的实体（非旁观、非乘客、非睡眠、非创造飞行、无 `NoGravity`）会按 `zeroGravityLift`（默认 0.05 格/tick）获得向上初速离地，之后在零重力与默认无阻力下自由漂移；它不会悬停在原地。可把配置 `zeroGravityLift` 设为 `0` 关闭自动离地。
 - **失重自由移动**：活体在零重力下且不在旁观/乘客/睡眠/鞘翅/水/熔岩/创造飞行状态时，若提供移动输入（玩家或 AI 的 `xxa`/`zza`/跳跃/潜行），按视线方向施加三维推力：W/S 沿视线前后、A/D 按 yaw 横移、Space 上升、Shift 下降；玩家最大速度 0.8 格/tick，生物按移动类型限速：地面 0.28、飞行 0.35、水生 0.22 格/tick（推力倍率分别为 1.0、1.2、0.85），推力系数为配置 `zeroGravityThrust`（默认 0.05）。玩家仍由 `travel` 处理输入并保留无输入时的原版漂移；服务端 `Mob` 的零重力移动统一在 `aiStep` 末尾处理，原版 `travel` 被取消，因此重写 `travel`/`travelFlying` 的生物（恶魂、悦灵、Happy Ghast、幻翼、骆驼、鱿鱼）同样受控。无目标、无输入时，`zeroGravityMobWander=true`（默认）、非 `NoAI` 的生物每 80 tick 获得一次由 UUID 与 tick 确定的随机方向小冲量（`NoAI`、`NoGravity`、旁观、乘客、睡眠、鞘翅、水/熔岩中除外）。
 - **零重力生物寻路、追踪与主动索敌**：若 `Mob` 已有原版 AI 目标，或配置 `zeroGravityMobAggro=true`（默认）时敌对生物（`Enemy`）在 `zeroGravityMobAggroRange`（默认 24 格，范围 4–64）内主动找到可攻击玩家并设置目标，目标存活、非旁观、同维度且距离不超过 32 格即可追踪。开启 `zeroGravityMobPathfinding=true`（默认）时，以目标中心所在格为终点执行有界 6 邻域三维 A*（每 tick 全局最多 8 次寻路，单次最多 256 节点/48 格距离，缓存 10 tick，目标移动超过 1 格失效）；否则沿目标中心方向直追。实际前进方向仍会经过 `ClipContext.Block.COLLIDER` 的短距离避障探测；距目标中心不超过 0.75 格时停止推进。移动类型由 `FlyingPathNavigation`/`WaterBoundPathNavigation` 判断。
-- **零重力姿态与视觉效果**：服务端会为每个零重力 `Mob` 计算并写入实体朝向（yaw/pitch，俯仰限制 ±80°）及翻滚角，姿态通过同步载荷发送给客户端；渲染时生物使用同步的俯仰角和确定性翻滚角。非玩家零重力活体的客户端视觉翻滚/俯仰（可用 `zeroGravityTumbling` 关闭）围绕碰撞箱中心应用。玩家失重且存活、非旁观/乘客/睡眠/鞘翅/水/熔岩/创造飞行时，客户端相机在 `Camera.extractRenderState` 末尾把由 UUID 与游戏时间确定的视觉 roll 叠加到相机朝向并重建视图矩阵（Fabric/NeoForge 通用；`zeroGravityCameraRoll` 默认关闭，设为 `true` 开启）；只改变相机姿态，不改变玩家移动方向或服务器物理。
-- **边界**：三维寻路是有限预算的 6 邻域 A*，不是无限范围的原版寻路 AI；翻滚与姿态不改变碰撞箱/实体碰撞物理，相机翻滚仅是本地视觉；主动索敌目前仅对 `Enemy` 生效。相机翻滚、实体姿态同步和主动索敌的手感与多人表现仍需实机验收。
+- **零重力姿态与视觉效果**：服务端为每个零重力活体维护姿态角和角速度（`ZeroGravitySpin`）：默认低阻尼 `0.999`、最大角速度 `4.5°/tick`、俯仰角在 ±60° 反弹；初始自转、横移/垂直输入和生物转向会产生力矩。`Mob` 同时把移动/目标方向的 yaw/pitch（±80°）写入实体朝向并同步姿态；玩家不写实体 `yRot/xRot`。姿态角与角速度经同步载荷发送（10 tick 间隔），客户端按实际经过时间外推最多 10 tick，使第三人称玩家模型和生物模型的翻滚更连续；无同步姿态时回退到 UUID + 游戏时间确定性翻滚。模型姿态围绕模型中心应用（`zeroGravityTumbling` 默认开启，可关闭），**不改变碰撞箱、第一人称相机或玩家瞄准**。玩家失重且存活、非旁观/乘客/睡眠/鞘翅/水/熔岩/创造飞行时，客户端相机在 `Camera.extractRenderState` 末尾把由 UUID 与游戏时间确定的视觉 roll 叠加到相机朝向并重建视图矩阵（Fabric/NeoForge 通用；`zeroGravityCameraRoll` 默认关闭，设为 `true` 开启）；只改变相机姿态，不改变玩家移动方向或服务器物理。
+- **边界**：三维寻路是有限预算的 6 邻域 A*，不是无限范围的原版寻路 AI；翻滚与姿态不改变碰撞箱/实体碰撞物理，相机翻滚仅是本地视觉；主动索敌目前仅对 `Enemy` 生效。角速度同步、客户端外推、ModMenu 配置界面与主动索敌的手感及多人表现仍需实机验收。
 - 实体级 `state` 的选项、默认层、持续时间与重力区域会随存档写入 `data/gravityphysicslib/world.dat`；实体状态是否持久化受配置 `persistentEntityStates` 控制。区域按维度保存，旧存档缺少区域字段时按空处理。
 - 当前维度存在区域时，该维度的有效重力状态最多缓存 1 tick，跨区域边界最迟在 1 tick 内切换；区域新增/移除/清空仍会立即清空缓存并刷新实体。没有区域时使用 `cacheTtlTicks`（默认 20 tick）。
 - 修改实体状态会触发 API 的 `GravityChangeEvent`；被事件取消时命令仍会报告应用数量，但实际状态不变。

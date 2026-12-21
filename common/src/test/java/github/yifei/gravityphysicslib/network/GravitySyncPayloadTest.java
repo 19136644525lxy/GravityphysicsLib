@@ -110,6 +110,7 @@ class GravitySyncPayloadTest {
             terminalBuffer.writeDouble(-1.0);
             terminalBuffer.writeBoolean(false);
             terminalBuffer.writeBoolean(false);
+            terminalBuffer.writeBoolean(false);
             assertThrows(IllegalArgumentException.class,
                     () -> GravitySyncPayload.CODEC.decode(terminalBuffer));
         } finally {
@@ -120,5 +121,38 @@ class GravitySyncPayloadTest {
                 () -> new GravitySyncPayload(List.of(), 1000.1));
         assertThrows(IllegalArgumentException.class,
                 () -> new GravitySyncPayload.Entry(UUID.randomUUID(), false, 0.0, false, -0.1));
+    }
+
+    @Test
+    void roundTripsSyncedAngularRatesAndRejectsInvalidCombinations() {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            GravitySyncPayload.Entry entry = new GravitySyncPayload.Entry(
+                    UUID.fromString("00000000-0000-0000-0000-000000000004"),
+                    false, 0.0, true, null, true,
+                    12.5F, -30.0F, 45.25F, 0.1F, -0.2F, 0.3F);
+            GravitySyncPayload payload = new GravitySyncPayload(List.of(entry));
+            GravitySyncPayload.CODEC.encode(buffer, payload);
+
+            GravitySyncPayload decoded = GravitySyncPayload.CODEC.decode(buffer);
+
+            assertEquals(payload, decoded);
+            GravitySyncPayload.Entry first = decoded.entries().getFirst();
+            assertEquals(0.1F, first.postureYawRate());
+            assertEquals(-0.2F, first.posturePitchRate());
+            assertEquals(0.3F, first.postureRollRate());
+        } finally {
+            buffer.release();
+        }
+
+        assertThrows(IllegalArgumentException.class, () -> new GravitySyncPayload.Entry(
+                UUID.randomUUID(), false, 0.0, false, null, true,
+                10.0F, 20.0F, 30.0F, 0.1F, null, 0.3F));
+        assertThrows(IllegalArgumentException.class, () -> new GravitySyncPayload.Entry(
+                UUID.randomUUID(), false, 0.0, false, null, true,
+                null, null, null, 0.1F, 0.2F, 0.3F));
+        assertThrows(IllegalArgumentException.class, () -> new GravitySyncPayload.Entry(
+                UUID.randomUUID(), false, 0.0, false, null, true,
+                10.0F, 20.0F, 30.0F, Float.NaN, 0.2F, 0.3F));
     }
 }

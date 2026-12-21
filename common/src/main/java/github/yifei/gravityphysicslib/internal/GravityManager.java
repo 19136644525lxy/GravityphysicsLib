@@ -95,7 +95,7 @@ public final class GravityManager implements GravityService {
     private final Map<UUID, ChunkAnchor> chunkAnchors = new HashMap<>();
     private final Map<UUID, GravitySyncPayload> lastClientSync = new HashMap<>();
     private final Map<UUID, SteeringPlan> steeringPlans = new HashMap<>();
-    private final Map<UUID, MobPosture> mobPostures = new HashMap<>();
+    private final Map<UUID, ZeroGravitySpin.State> mobPostures = new HashMap<>();
     private final Map<UUID, PathPlan> pathPlans = new HashMap<>();
     private final Map<Level, String> dimensionKeys = new IdentityHashMap<>();
     private MinecraftServer cachedDataServer;
@@ -732,6 +732,9 @@ public final class GravityManager implements GravityService {
      * keeps working unchanged.
      */
     public boolean applyZeroGravityFlight(LivingEntity entity, Vec3 input) {
+        if (entity instanceof Player player) {
+            updatePlayerPosture(player);
+        }
         if (entity.isPassenger() || entity.isSpectator() || entity.isSleeping()
                 || entity.isFallFlying() || entity.isInWater() || entity.isInLava()) {
             return false;
@@ -858,9 +861,7 @@ public final class GravityManager implements GravityService {
             return;
         }
         UUID uuid = mob.getUUID();
-        if (!mob.isAlive() || mob.isNoAi() || mob.isNoGravity() || mob.isPassenger()
-                || mob.isSpectator() || mob.isFallFlying() || mob.isInWater()
-                || mob.isInLava() || !isZeroGravity(mob)) {
+        if (!isPostureEligible(mob)) {
             mobPostures.remove(uuid);
             pathPlans.remove(uuid);
             return;
@@ -1004,10 +1005,25 @@ public final class GravityManager implements GravityService {
         }
         moveZeroGravity(mob, mx, my, mz);
         if (hasDirection) {
-            updateMobPosture(mob, directionX, directionY, directionZ);
+            updateMobPosture(mob, directionX, directionY, directionZ, true);
         } else {
-            updateMobPosture(mob, 0.0, 0.0, 0.0);
+            updateMobPosture(mob, 0.0, 0.0, 0.0, false);
         }
+    }
+
+    private boolean isPostureEligible(LivingEntity entity) {
+        if (!entity.isAlive() || entity.isNoGravity() || entity.isPassenger()
+                || entity.isSpectator() || entity.isSleeping() || entity.isFallFlying()
+                || entity.isInWater() || entity.isInLava()) {
+            return false;
+        }
+        if (entity instanceof Player player && player.getAbilities().flying) {
+            return false;
+        }
+        if (entity instanceof Mob mob && mob.isNoAi()) {
+            return false;
+        }
+        return isZeroGravity(entity);
     }
 
     private LivingEntity tryAcquireAggro(Mob mob, GravityConfig.Settings settings) {
@@ -1097,21 +1113,57 @@ public final class GravityManager implements GravityService {
         return null;
     }
 
-    private void updateMobPosture(Mob mob, double dx, double dy, double dz) {
+    private void updateMobPosture(Mob mob, double dx, double dy, double dz,
+                                  boolean hasDirection) {
         UUID uuid = mob.getUUID();
-        MobPosture previous = mobPostures.get(uuid);
-        float fallbackYaw = previous != null ? previous.yaw() : mob.getYRot();
-        float fallbackPitch = previous != null ? previous.pitch() : mob.getXRot();
-        float yaw = ZeroGravityMobPosture.yawTowards(dx, dy, dz, fallbackYaw);
-        float pitch = ZeroGravityMobPosture.pitchTowards(dx, dy, dz, fallbackPitch);
-        float roll = ZeroGravityTumble.angles(
-                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(),
-                mob.tickCount).roll();
-        mob.setYRot(yaw);
-        mob.setYHeadRot(yaw);
-        mob.setYBodyRot(yaw);
-        mob.setXRot(pitch);
-        mobPostures.put(uuid, new MobPosture(yaw, pitch, roll));
+        double previousYawRadians = Math.toRadians(mob.getYRot());
+        if (hasDirection) {
+            float yaw = ZeroGravityMobPosture.yawTowards(dx, dy, dz, mob.getYRot());
+            float pitch = ZeroGravityMobPosture.pitchTowards(dx, dy, dz, mob.getXRot());
+            mob.setYRot(yaw);
+            mob.setYHeadRot(yaw);
+            mob.setYBodyRot(yaw);
+            mob.setXRot(pitch);
+        }
+        ZeroGravitySpin.State previous = mobPostures.get(uuid);
+        ZeroGravitySpin.State state = previous != null
+                ? previous
+                : ZeroGravitySpin.seeded(uuid.getMostSignificantBits(),
+                        uuid.getLeastSignificantBits());
+        double lateral = hasDirection
+                ? dx * -Math.cos(previousYawRadians)
+                        + dz * -Math.sin(previousYawRadians)
+                : 0.0;
+        double pitchAccel = hasDirection ? -dy * 0.12 : 0.0;
+        double rollAccel = lateral * 0.08;
+        mobPostures.put(uuid, ZeroGravitySpin.step(state, pitchAccel, 0.0, rollAccel,
+                ZeroGravitySpin.DEFAULT_DAMPING, ZeroGravitySpin.MAX_RATE_DEGREES_PER_TICK));
+    }
+
+    /**
+     * Players keep their vanilla look/facing; the modeled body receives its own
+     * angular state driven by strafing and vertical input. Called from the
+     * server-side travel hook so it also runs when no thrust is requested.
+     */
+    private void updatePlayerPosture(Player player) {
+        if (player.level().isClientSide()) {
+            return;
+        }
+        UUID uuid = player.getUUID();
+        if (!isPostureEligible(player)) {
+            mobPostures.remove(uuid);
+            return;
+        }
+        ZeroGravitySpin.State previous = mobPostures.get(uuid);
+        ZeroGravitySpin.State state = previous != null
+                ? previous
+                : ZeroGravitySpin.seeded(uuid.getMostSignificantBits(),
+                        uuid.getLeastSignificantBits());
+        double pitchAccel = ((player.isJumping() ? 1.0 : 0.0)
+                - (player.isShiftKeyDown() ? 1.0 : 0.0)) * 0.025;
+        double rollAccel = -player.xxa * 0.035;
+        mobPostures.put(uuid, ZeroGravitySpin.step(state, pitchAccel, 0.0, rollAccel,
+                ZeroGravitySpin.DEFAULT_DAMPING, ZeroGravitySpin.MAX_RATE_DEGREES_PER_TICK));
     }
 
     private static boolean isValidPursuitTarget(Mob mob, LivingEntity target) {
@@ -1188,11 +1240,14 @@ public final class GravityManager implements GravityService {
     public void applyClientSync(GravitySyncPayload payload) {
         clientTerminalVelocity = payload.defaultTerminalVelocity();
         Map<UUID, ClientGravity> next = new HashMap<>();
+        long syncedAtNanos = System.nanoTime();
         for (GravitySyncPayload.Entry entry : payload.entries()) {
             next.put(entry.entityId(), new ClientGravity(
                     entry.customGravity(), entry.gravity(), entry.noAirDrag(),
                     entry.terminalVelocity(), entry.zeroGravity(),
-                    entry.postureYaw(), entry.posturePitch(), entry.postureRoll()));
+                    entry.postureYaw(), entry.posturePitch(), entry.postureRoll(),
+                    entry.postureYawRate(), entry.posturePitchRate(),
+                    entry.postureRollRate(), syncedAtNanos));
         }
         clientGravity = Map.copyOf(next);
     }
@@ -1221,11 +1276,40 @@ public final class GravityManager implements GravityService {
         return gravity == null || gravity.postureRoll() == null ? 0.0F : gravity.postureRoll();
     }
 
+    /**
+     * Returns the extrapolated visual pose for a synced living entity, or null
+     * when no synced posture is available (older servers, entities outside the
+     * sync radius, or non-living entities).
+     */
+    public ZeroGravityTumble.Angles clientPostureAngles(Entity entity) {
+        if (entity == null) {
+            return null;
+        }
+        ClientGravity gravity = clientGravity.get(entity.getUUID());
+        if (gravity == null || gravity.postureYaw() == null
+                || gravity.posturePitch() == null || gravity.postureRoll() == null) {
+            return null;
+        }
+        ZeroGravitySpin.State state = new ZeroGravitySpin.State(
+                gravity.posturePitch(), gravity.postureYaw(), gravity.postureRoll(),
+                gravity.posturePitchRate() == null ? 0.0F : gravity.posturePitchRate(),
+                gravity.postureYawRate() == null ? 0.0F : gravity.postureYawRate(),
+                gravity.postureRollRate() == null ? 0.0F : gravity.postureRollRate());
+        double elapsedTicks = Math.max(0.0,
+                (System.nanoTime() - gravity.syncedAtNanos()) / 50_000_000.0);
+        ZeroGravitySpin.State predicted = ZeroGravitySpin.extrapolate(
+                state, (float) elapsedTicks, ZeroGravitySpin.MAX_RATE_DEGREES_PER_TICK);
+        return new ZeroGravityTumble.Angles(
+                predicted.pitch(), predicted.roll(), predicted.yaw());
+    }
+
     public void removePlayer(UUID playerId) {
         lastClientSync.remove(playerId);
         releaseChunkAnchor(playerId);
         transit.remove(playerId);
         gravityCache.invalidate(playerId);
+        mobPostures.remove(playerId);
+        pathPlans.remove(playerId);
     }
 
     public void onDimensionChanged(ServerPlayer player) {
@@ -1298,17 +1382,24 @@ public final class GravityManager implements GravityService {
             Float postureYaw = null;
             Float posturePitch = null;
             Float postureRoll = null;
-            if (zeroGravity && entity instanceof Mob) {
-                MobPosture posture = mobPostures.get(entity.getUUID());
+            Float postureYawRate = null;
+            Float posturePitchRate = null;
+            Float postureRollRate = null;
+            if (zeroGravity && entity instanceof LivingEntity) {
+                ZeroGravitySpin.State posture = mobPostures.get(entity.getUUID());
                 if (posture != null) {
                     postureYaw = posture.yaw();
                     posturePitch = posture.pitch();
                     postureRoll = posture.roll();
+                    postureYawRate = posture.yawRate();
+                    posturePitchRate = posture.pitchRate();
+                    postureRollRate = posture.rollRate();
                 }
             }
             entries.add(new GravitySyncPayload.Entry(entity.getUUID(), customGravity != null,
                     customGravity == null ? 0.0 : customGravity, noAirDrag, terminalOverride,
-                    zeroGravity, postureYaw, posturePitch, postureRoll));
+                    zeroGravity, postureYaw, posturePitch, postureRoll,
+                    postureYawRate, posturePitchRate, postureRollRate));
         }
         entries.sort(Comparator.comparing(GravitySyncPayload.Entry::entityId));
         return new GravitySyncPayload(entries, settings.terminalVelocity());
@@ -1552,10 +1643,9 @@ public final class GravityManager implements GravityService {
 
     private record ClientGravity(boolean customGravity, double gravity, boolean noAirDrag,
                                  Double terminalVelocity, boolean zeroGravity,
-                                 Float postureYaw, Float posturePitch, Float postureRoll) {
-    }
-
-    private record MobPosture(float yaw, float pitch, float roll) {
+                                 Float postureYaw, Float posturePitch, Float postureRoll,
+                                 Float postureYawRate, Float posturePitchRate,
+                                 Float postureRollRate, long syncedAtNanos) {
     }
 
     private record PathPlan(Entity owner, UUID targetId, int expiresAtTick,

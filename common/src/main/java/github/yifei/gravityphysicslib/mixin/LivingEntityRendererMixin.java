@@ -30,7 +30,6 @@ public abstract class LivingEntityRendererMixin {
                                                   float partialTicks, CallbackInfo ci) {
         TumbleRenderState tumble = (TumbleRenderState) state;
         boolean active = GravityConfig.get().zeroGravityTumbling()
-                && !(entity instanceof Player)
                 && entity.isAlive()
                 && entity.deathTime == 0
                 && state.deathTime <= 0.0F
@@ -40,18 +39,18 @@ public abstract class LivingEntityRendererMixin {
                 && !entity.isSpectator()
                 && !entity.isAutoSpinAttack()
                 && !state.hasPose(Pose.SLEEPING)
+                && !(entity instanceof Player player && player.getAbilities().flying)
                 && GravityManager.INSTANCE.isZeroGravity(entity);
         tumble.gravityphysicslib$setTumbling(active);
         if (!active) {
             return;
         }
         UUID uuid = entity.getUUID();
-        ZeroGravityTumble.Angles angles = ZeroGravityTumble.angles(
-                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), state.ageInTicks);
-        if (GravityManager.INSTANCE.hasClientPosture(entity)) {
-            angles = new ZeroGravityTumble.Angles(
-                    GravityManager.INSTANCE.clientPosturePitch(entity),
-                    angles.roll(), angles.yaw());
+        ZeroGravityTumble.Angles angles = GravityManager.INSTANCE.clientPostureAngles(entity);
+        if (angles == null) {
+            angles = ZeroGravityTumble.angles(
+                    uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(),
+                    state.ageInTicks);
         }
         tumble.gravityphysicslib$setTumbleAngles(angles.pitch(), angles.roll(), angles.yaw());
     }

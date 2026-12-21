@@ -52,5 +52,19 @@
   "gravityphysicslib.option.error.drag": "drag must be one of off, vanilla, inherit: %s",
   "gravityphysicslib.option.error.jump": "jump must be one of realistic, constant_height, inherit: %s",
   "gravityphysicslib.option.error.fall": "fall must be one of calibrated, vanilla, inherit: %s",
-  "gravityphysicslib.option.error.terminal": "terminal must be a finite number between 0 and 1000 blocks/tick, or inherit: %s"
+  "gravityphysicslib.option.error.terminal": "terminal must be a finite number between 0 and 1000 blocks/tick, or inherit: %s",
+
+  "gravityphysicslib.config.title": "GravityPhysicsLib Settings",
+  "gravityphysicslib.config.tumbling": "Zero-gravity tumbling",
+  "gravityphysicslib.config.camera_roll": "First-person camera roll",
+  "gravityphysicslib.config.mob_wander": "Zero-gravity mob drifting",
+  "gravityphysicslib.config.mob_aggro": "Hostile mobs seek targets",
+  "gravityphysicslib.config.mob_pathfinding": "3D pathfinding",
+  "gravityphysicslib.config.thrust": "Zero-gravity thrust",
+  "gravityphysicslib.config.lift": "Zero-gravity lift",
+  "gravityphysicslib.config.aggro_range": "Mob aggro range (blocks)",
+  "gravityphysicslib.config.slider.label": "%s: %s",
+  "gravityphysicslib.config.hint": "Singleplayer applies changes on save; multiplayer servers need an admin reload.",
+  "gravityphysicslib.config.save": "Save",
+  "gravityphysicslib.config.cancel": "Cancel"
 }

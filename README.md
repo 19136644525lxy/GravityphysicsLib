@@ -15,17 +15,18 @@
 - **重力区域/场**：在指定维度按“中心坐标 + 半径 + 重力状态 + 优先级”定义持久化区域；实体进入/离开区域时立即切换有效重力，区域与实体状态、默认层及 `GravityProvider` 统一按优先级解析。
 - **终端速度**：可配置最大下落速度，支持每个状态/预设单独覆盖，服务器与客户端同步并在移动时钳制，避免无限加速。
 - **完整物理校准**：生物的重力、空气阻力、跳跃、摔落伤害通过属性与 Mixin 校准；非生物实体通过 `Entity.getGravity()` / `getAirDrag()` 注入；默认无空气阻力。
-- **失重（0g）自由漂浮、翻滚与生物活动**：站在地面的失重实体自动离地，之后在零重力下自由漂移；玩家可在零重力下按视线方向进行三维推力移动（W/S 前后、A/D 横移、Space/Shift 升降），其客户端相机会随失重状态视觉翻滚（`zeroGravityCameraRoll`，默认关闭，设为 `true` 开启）。服务端生物统一在 `aiStep` 中执行零重力移动，会覆盖 `travel`/`travelFlying` 的原版生物（如恶魂、悦灵、幻翼）也能正常受控：已有目标或敌对生物主动索敌后，会在障碍物间取路（有界 6 邻域三维 A*，`zeroGravityMobPathfinding`）并沿路径进行三维追踪，无目标时会周期自主漂移；飞行、水生与地面生物使用不同速度/推力档位。零重力生物会把朝向（yaw/pitch）写入实体姿态并同步给客户端，同时显示翻滚（可用 `zeroGravityTumbling` 关闭）。对敌对生物可在配置范围内主动获取目标（`zeroGravityMobAggro`/`zeroGravityMobAggroRange`）。旁观、创造飞行、睡眠、乘客、`NoAI`、`NoGravity`、鞘翅、水/熔岩中除外。
+- **失重（0g）自由漂浮、翻滚与生物活动**：站在地面的失重实体自动离地，之后在零重力下自由漂移；玩家可在零重力下按视线方向进行三维推力移动（W/S 前后、A/D 横移、Space/Shift 升降），其客户端相机会随失重状态视觉翻滚（`zeroGravityCameraRoll`，默认关闭，设为 `true` 开启）。服务端生物统一在 `aiStep` 中执行零重力移动，会覆盖 `travel`/`travelFlying` 的原版生物（如恶魂、悦灵、幻翼）也能正常受控：已有目标或敌对生物主动索敌后，会在障碍物间取路（有界 6 邻域三维 A*，`zeroGravityMobPathfinding`）并沿路径进行三维追踪，无目标时会周期自主漂移；飞行、水生与地面生物使用不同速度/推力档位。零重力活体（包括玩家第三人称模型和生物）使用带角速度、低阻尼和移动转向力矩的姿态模拟：翻滚不再只是固定正弦摆动，初始自转、玩家 A/D 横移以及生物转向都会产生滚转角速度；服务端通过同步载荷下发姿态角与角速度，客户端在两次同步之间按时间外推以减轻 10 tick 同步间隔造成的卡顿（可用 `zeroGravityTumbling` 关闭）。实体 yaw/pitch 朝向写入生物实体姿态，姿态围绕模型中心应用于第三人称渲染；碰撞箱、第一人称相机和玩家瞄准方向不随模型滚动而旋转。对敌对生物可在配置范围内主动获取目标（`zeroGravityMobAggro`/`zeroGravityMobAggroRange`）。旁观、创造飞行、睡眠、乘客、`NoAI`、`NoGravity`、鞘翅、水/熔岩中除外。
 - **高速区块跳过**：玩家高速水平移动时跳过途经区块的加载；跳过期间保留玩家所在区块的 5×5 局部加载锚点与实体追踪，让鞘翅与烟花继续正常工作；停下、传送、换维度或退出时恢复/释放。
 - **对模组友好**：提供 `GravityService`、`GravityProvider`、`GravityChangeEvent`、`GravityComputeEvent`、`GravityZone` 等 API，支持生命周期管理、默认层、区域、终端速度、每状态物理选项与有效重力缓存。
 - **性能热路径优化**：有效重力按实体缓存（存在重力区域时最多缓存 1 tick），服务器世界数据与维度键复用缓存；自主漂移先检查冲量调度再解析重力；目标追踪避障方向懒生成并在服务端缓存（无障碍方向 4 tick、受阻方向 2 tick）；未激活时跳过全实体属性扫描与周期同步，仅在属性修饰值变化时更新；未激活时客户端同步直接返回空快照。
-- **中英文本地化**：提供 `en_us` / `zh_cn` 语言文件；命令反馈、状态显示、选项解析错误，以及 Fabric Mod Menu / NeoForge 模组列表中的名称和描述均支持本地化。
+- **ModMenu 配置界面（Fabric）**：安装 ModMenu 后可从模组列表直接打开配置界面，修改翻滚、相机翻滚、自主漂移、主动索敌、寻路、推力/离地速度与索敌范围并保存；保存后写回配置，单人游戏会对集成服务端执行热重载，使修改立即生效。
+- **中英文本地化**：提供 `en_us` / `zh_cn` 语言文件；命令反馈、状态显示、选项解析错误、配置界面文本，以及 Fabric Mod Menu / NeoForge 模组列表中的名称和描述均支持本地化。
 - **持久化与配置**：存档数据保存在 `world.dat`（含实体状态、默认层与重力区域），JSON 配置位于 `config/gravityphysicslib.json`，可通过 `/gravityphysicslib reload` 热重载。
 
 ## 环境要求
 
 - Minecraft **26.4**；Java **25**。
-- Fabric：Fabric Loader `>=0.20.1`、Fabric API `0.169.4+26.4`、Architectury API `>=23.2.3 <24.0.0`。
+- Fabric：Fabric Loader `>=0.20.1`、Fabric API `0.169.4+26.4`、Architectury API `>=23.2.3 <24.0.0`；配置界面为可选功能，需要另行安装 ModMenu（22.x）。
 - NeoForge：NeoForge `26.4.0.32-beta` 这一 26.4 线、Architectury API `>=23.2.3 <24.0.0`。
 - 客户端和服务端都需要安装本模组，并安装对应加载器的 Architectury API / Fabric API 依赖。
 
@@ -90,7 +91,7 @@ Maven 仓库只包含模组本体及其 POM；你的工程仍需自行声明 Arc
 - `zone add <id> <x> <y> <z> <radius> ...` 在当前维度创建（或替换）重力区域；区域优先级直接写数字（带 `options` 时写在选项串末尾），`zone list/remove/clear` 管理区域。
 - 物理选项新增 `terminal=<0..1000|inherit>`，按格/tick 限制最大下落速度；未写时继承全局 `terminalVelocity`，`0` 表示禁用。
 - 命令的参数、选项串（`options drag=...` 等）和更多示例见 **[COMMANDS.md](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/COMMANDS.md)**。
-- 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度、零重力推力、零重力生物自主漂移开关、零重力视觉翻滚开关（`zeroGravityTumbling`）、玩家相机翻滚开关（`zeroGravityCameraRoll`，默认关闭；旧配置首次加载会自动迁移为关闭）、敌对生物主动索敌开关与范围（`zeroGravityMobAggro`、`zeroGravityMobAggroRange`）、生物三维寻路开关（`zeroGravityMobPathfinding`）、终端速度和自定义预设；修改后执行 `/gravityphysicslib reload`。
+- 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度、零重力推力、零重力生物自主漂移开关、零重力视觉翻滚开关（`zeroGravityTumbling`）、玩家相机翻滚开关（`zeroGravityCameraRoll`，默认关闭；旧配置首次加载会自动迁移为关闭）、敌对生物主动索敌开关与范围（`zeroGravityMobAggro`、`zeroGravityMobAggroRange`）、生物三维寻路开关（`zeroGravityMobPathfinding`）、终端速度和自定义预设；修改后执行 `/gravityphysicslib reload`。Fabric 客户端安装 ModMenu 后也可从模组列表打开图形配置界面；该界面修改客户端本地的 `config/gravityphysicslib.json`，单人游戏保存时会热重载集成服务端，多人服务器需在服务端修改配置并执行 reload。
 
 ## 给模组开发者的 API
 

@@ -12,6 +12,9 @@
   "entrypoints": {
     "main": [
       "github.yifei.gravityphysicslib.fabric.GravityPhysicsLibFabric"
+    ],
+    "modmenu": [
+      "github.yifei.gravityphysicslib.fabric.client.GravityPhysicsLibModMenu"
     ]
   },
   "mixins": [
@@ -23,5 +26,8 @@
     "java": ">=25",
     "architectury": ">=23.2.3 <24.0.0",
     "fabric-api": "*"
+  },
+  "recommends": {
+    "modmenu": "*"
   }
 }

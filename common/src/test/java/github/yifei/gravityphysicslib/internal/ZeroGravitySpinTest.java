@@ -1,0 +1,80 @@
+package github.yifei.gravityphysicslib.internal;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ZeroGravitySpinTest {
+    @Test
+    void seededStateIsDeterministicAndBounded() {
+        UUID uuid = UUID.fromString("5dfd2f3e-9f0b-4c1a-8d37-0b5b6d8f2e11");
+        ZeroGravitySpin.State first = ZeroGravitySpin.seeded(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
+        ZeroGravitySpin.State second = ZeroGravitySpin.seeded(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
+
+        assertEquals(first, second);
+        assertFinite(first);
+        assertTrue(Math.abs(first.rollRate()) >= 0.8F);
+        assertTrue(Math.abs(first.rollRate()) <= 2.6F);
+        assertTrue(Math.abs(first.pitch()) <= ZeroGravitySpin.MAX_PITCH_DEGREES);
+        assertTrue(first.roll() >= -180.0F && first.roll() < 180.0F);
+    }
+
+    @Test
+    void stepAppliesDampingTorqueAndBouncesPitch() {
+        ZeroGravitySpin.State state = new ZeroGravitySpin.State(
+                59.5F, 10.0F, 170.0F, 3.0F, 0.0F, 1.0F);
+        ZeroGravitySpin.State bounced = ZeroGravitySpin.step(
+                state, 0.5, 0.0, 0.0, 1.0, 5.0);
+
+        assertEquals(ZeroGravitySpin.MAX_PITCH_DEGREES, bounced.pitch());
+        assertTrue(bounced.pitchRate() < 0.0F);
+        assertTrue(bounced.roll() >= -180.0F);
+        assertTrue(bounced.roll() < 180.0F);
+        assertFinite(bounced);
+
+        ZeroGravitySpin.State damped = ZeroGravitySpin.step(
+                state, 0.0, 0.0, 0.0, 0.9, 5.0);
+        assertTrue(Math.abs(damped.rollRate()) < Math.abs(state.rollRate()));
+        assertTrue(Math.abs(damped.pitchRate()) <= 5.0F);
+    }
+
+    @Test
+    void extrapolateIsBoundedAndHandlesInvalidInput() {
+        ZeroGravitySpin.State state = new ZeroGravitySpin.State(
+                0.0F, 0.0F, 170.0F, 1.0F, 0.2F, 2.0F);
+        ZeroGravitySpin.State oneTick = ZeroGravitySpin.extrapolate(state, 1.0F, 5.0);
+        assertEquals(1.0F, oneTick.pitch(), 0.001F);
+        assertEquals(0.2F, oneTick.yaw(), 0.001F);
+        assertEquals(172.0F, oneTick.roll(), 0.001F);
+
+        ZeroGravitySpin.State bounded = ZeroGravitySpin.extrapolate(
+                state, 1000.0F, 5.0);
+        assertEquals(10.0F, bounded.pitch(), 0.001F);
+        assertFinite(bounded);
+
+        assertEquals(state, ZeroGravitySpin.extrapolate(state, Float.NaN, 5.0));
+        assertEquals(state, ZeroGravitySpin.extrapolate(state, -2.0F, 5.0));
+        ZeroGravitySpin.State capped = ZeroGravitySpin.extrapolate(
+                new ZeroGravitySpin.State(0.0F, 0.0F, 0.0F, 4.5F, 0.0F, 0.0F),
+                1.0F, 1000.0);
+        assertEquals(ZeroGravitySpin.MAX_RATE_DEGREES_PER_TICK,
+                capped.pitchRate(), 0.001);
+    }
+
+    private static void assertFinite(ZeroGravitySpin.State state) {
+        assertTrue(Float.isFinite(state.pitch()));
+        assertTrue(Float.isFinite(state.yaw()));
+        assertTrue(Float.isFinite(state.roll()));
+        assertTrue(Float.isFinite(state.pitchRate()));
+        assertTrue(Float.isFinite(state.yawRate()));
+        assertTrue(Float.isFinite(state.rollRate()));
+        assertTrue(Math.abs(state.pitch()) <= ZeroGravitySpin.MAX_PITCH_DEGREES);
+        assertTrue(state.yaw() >= -180.0F && state.yaw() < 180.0F);
+        assertTrue(state.roll() >= -180.0F && state.roll() < 180.0F);
+    }
+}
