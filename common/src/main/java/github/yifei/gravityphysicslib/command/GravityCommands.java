@@ -108,19 +108,20 @@ public final class GravityCommands {
 
     private static int enableHint(CommandSourceStack source) {
         if (GravityManager.INSTANCE.isActive(source.getLevel())) {
-            source.sendSuccess(() -> Component.literal("此存档已经启用现实重力（不可关闭）。"), false);
+            source.sendSuccess(() -> Component.translatable(
+                    "gravityphysicslib.command.enable.already_active"), false);
             return 0;
         }
-        source.sendSuccess(() -> Component.literal(
-                "启用现实重力后，此存档将无法关闭现实重力模式。请执行 /gravityphysicslib enable confirm 确认。"), false);
+        source.sendSuccess(() -> Component.translatable(
+                "gravityphysicslib.command.enable.hint"), false);
         return 0;
     }
 
     private static int activate(CommandSourceStack source) {
         boolean changed = GravityManager.INSTANCE.activate(source.getLevel());
-        source.sendSuccess(() -> Component.literal(changed
-                ? "现实重力已在此存档启用（不可关闭）。"
-                : "此存档已经启用现实重力。"), true);
+        source.sendSuccess(() -> Component.translatable(changed
+                ? "gravityphysicslib.command.enable.activated"
+                : "gravityphysicslib.command.enable.already_enabled"), true);
         return changed ? 1 : 0;
     }
 
@@ -129,21 +130,25 @@ public final class GravityCommands {
         GravityConfig.Settings settings = GravityConfig.get();
         Optional<GravityState> global = GravityManager.INSTANCE.getGlobalDefault(source.getLevel());
         Optional<GravityState> dimension = GravityManager.INSTANCE.getDimensionDefault(source.getLevel());
-        source.sendSuccess(() -> Component.literal(
-                "GravityPhysicsLib 状态：" + (active ? "已启用" : "未启用")
-                        + "；默认重力系数=" + settings.defaultFactor()
-                        + "；全局默认=" + describeDefault(global)
-                        + "；当前维度默认=" + describeDefault(dimension)
-                        + "；空气阻力=" + settings.dragMode()
-                        + "；跳跃=" + settings.jumpMode()
-                        + "；摔落伤害=" + settings.fallDamageMode()
-                        + "；高速区块跳过=" + (settings.chunkSkipEnabled() ? "开" : "关")), false);
+        source.sendSuccess(() -> Component.translatable(
+                "gravityphysicslib.command.status",
+                activeLabel(active),
+                settings.defaultFactor(),
+                describeDefault(global),
+                describeDefault(dimension),
+                dragModeLabel(settings.dragMode()),
+                jumpModeLabel(settings.jumpMode()),
+                fallDamageModeLabel(settings.fallDamageMode()),
+                Component.translatable(settings.chunkSkipEnabled()
+                        ? "gravityphysicslib.command.state.on"
+                        : "gravityphysicslib.command.state.off")), false);
         return active ? 1 : 0;
     }
 
     private static int reload(CommandSourceStack source) {
         GravityManager.INSTANCE.reloadConfig(source.getServer());
-        source.sendSuccess(() -> Component.literal("重力配置已重新加载。"), true);
+        source.sendSuccess(() -> Component.translatable(
+                "gravityphysicslib.command.reload.success"), true);
         return 1;
     }
 
@@ -162,30 +167,37 @@ public final class GravityCommands {
         if (entity != null) {
             GravityState state = GravityManager.INSTANCE.getEffectiveState(entity);
             boolean active = GravityManager.INSTANCE.isActive(source.getLevel());
-            source.sendSuccess(() -> Component.literal(
-                    "实体 " + entity.getName().getString() + " 的有效重力：" + state.id()
-                            + "（系数=" + state.factor()
-                            + "，加速度=" + state.acceleration() + " 格/tick²"
-                            + "，优先级=" + state.priority()
-                            + "；当前存档" + (active ? "已启用" : "未启用") + "）"), false);
+            source.sendSuccess(() -> Component.translatable(
+                    "gravityphysicslib.command.query.entity",
+                    entity.getName(),
+                    state.id(),
+                    state.factor(),
+                    state.acceleration(),
+                    state.priority(),
+                    activeLabel(active)), false);
             return 1;
         }
         boolean active = GravityManager.INSTANCE.isActive(source.getLevel());
         GravityConfig.Settings settings = GravityConfig.get();
         Optional<GravityState> global = GravityManager.INSTANCE.getGlobalDefault(source.getLevel());
         Optional<GravityState> dimension = GravityManager.INSTANCE.getDimensionDefault(source.getLevel());
-        source.sendSuccess(() -> Component.literal(
-                "GravityPhysicsLib：" + (active ? "已启用" : "未启用")
-                        + "；全局默认=" + describeDefault(global)
-                        + "；当前维度 " + source.getLevel().dimension().identifier()
-                        + " 默认=" + describeDefault(dimension)
-                        + "；配置回退系数=" + settings.defaultFactor()), false);
+        source.sendSuccess(() -> Component.translatable(
+                "gravityphysicslib.command.query.global",
+                activeLabel(active),
+                describeDefault(global),
+                source.getLevel().dimension().identifier().toString(),
+                describeDefault(dimension),
+                settings.defaultFactor()), false);
         return active ? 1 : 0;
     }
 
-    private static String describeDefault(Optional<GravityState> state) {
-        return state.map(value -> value.id() + "（系数 " + value.factor() + "）")
-                .orElse("未设置（回退）");
+    private static Component describeDefault(Optional<GravityState> state) {
+        if (state.isPresent()) {
+            GravityState value = state.get();
+            return Component.translatable(
+                    "gravityphysicslib.command.default.describe", value.id(), value.factor());
+        }
+        return Component.translatable("gravityphysicslib.command.default.unset");
     }
 
     private static int applyPresetDefault(CommandContext<CommandSourceStack> context,
@@ -193,8 +205,9 @@ public final class GravityCommands {
         String name = StringArgument.getString(context, "name");
         GravityState state = GravityPresets.byId(name).orElse(null);
         if (state == null) {
-            context.getSource().sendFailure(Component.literal(
-                    "未知预设：" + name + "。可用：" + String.join(", ", GravityPresets.all().keySet())));
+            context.getSource().sendFailure(Component.translatable(
+                    "gravityphysicslib.command.preset.unknown",
+                    name, String.join(", ", GravityPresets.all().keySet())));
             return 0;
         }
         GravityOptions options = readOptions(context, withOptions);
@@ -224,9 +237,10 @@ public final class GravityCommands {
         } else {
             GravityManager.INSTANCE.setDimensionDefault(source.getLevel(), state);
         }
-        source.sendSuccess(() -> Component.literal(
-                (global ? "已设置全局默认重力：" : "已设置当前维度默认重力：")
-                        + state.id() + "（系数 " + state.factor() + "）。"), true);
+        source.sendSuccess(() -> Component.translatable(global
+                ? "gravityphysicslib.command.default.set.global"
+                : "gravityphysicslib.command.default.set.dimension",
+                state.id(), state.factor()), true);
         return 1;
     }
 
@@ -237,9 +251,9 @@ public final class GravityCommands {
         } else {
             GravityManager.INSTANCE.clearDimensionDefault(source.getLevel());
         }
-        source.sendSuccess(() -> Component.literal(global
-                ? "已清除全局默认重力。"
-                : "已清除当前维度的默认重力。"), true);
+        source.sendSuccess(() -> Component.translatable(global
+                ? "gravityphysicslib.command.default.clear.global"
+                : "gravityphysicslib.command.default.clear.dimension"), true);
         return 1;
     }
 
@@ -248,8 +262,9 @@ public final class GravityCommands {
         String name = StringArgument.getString(context, "name");
         GravityState state = GravityPresets.byId(name).orElse(null);
         if (state == null) {
-            context.getSource().sendFailure(Component.literal(
-                    "未知预设：" + name + "。可用：" + String.join(", ", GravityPresets.all().keySet())));
+            context.getSource().sendFailure(Component.translatable(
+                    "gravityphysicslib.command.preset.unknown",
+                    name, String.join(", ", GravityPresets.all().keySet())));
             return 0;
         }
         GravityOptions options = readOptions(context, withOptions);
@@ -280,8 +295,14 @@ public final class GravityCommands {
         }
         try {
             return GravityOptionParser.parse(StringArgument.getString(context, "options"));
+        } catch (GravityOptionParser.ParseException exception) {
+            context.getSource().sendFailure(Component.translatable(
+                    "gravityphysicslib.command.options.invalid",
+                    Component.translatable(exception.translationKey(), exception.args())));
+            return null;
         } catch (IllegalArgumentException exception) {
-            context.getSource().sendFailure(Component.literal("无效的重力选项：" + exception.getMessage()));
+            context.getSource().sendFailure(Component.translatable(
+                    "gravityphysicslib.command.options.invalid", exception.getMessage()));
             return null;
         }
     }
@@ -297,12 +318,11 @@ public final class GravityCommands {
         for (Entity entity : entities) {
             GravityManager.INSTANCE.setEntityState(entity, state, priority);
         }
-        context.getSource().sendSuccess(() -> Component.literal(
-                "已对 " + entities.size() + " 个实体应用重力状态 " + state.id()
-                        + "（系数 " + state.factor() + "，优先级 " + priority + "）。"), true);
-        context.getSource().sendSuccess(() -> Component.literal(
-                "提示：实体级状态只作用于当前选中的实体；之后新生成的实体（包括新掉落物）请用 "
-                        + "/gravityphysicslib default global|dimension 设置默认重力。"), false);
+        context.getSource().sendSuccess(() -> Component.translatable(
+                "gravityphysicslib.command.state.applied",
+                entities.size(), state.id(), state.factor(), priority), true);
+        context.getSource().sendSuccess(() -> Component.translatable(
+                "gravityphysicslib.command.state.hint"), false);
         return entities.size();
     }
 
@@ -312,8 +332,8 @@ public final class GravityCommands {
             for (Entity entity : entities) {
                 GravityManager.INSTANCE.clearEntityStates(entity);
             }
-            context.getSource().sendSuccess(() -> Component.literal(
-                    "已清除 " + entities.size() + " 个实体的全部自定义重力状态。"), true);
+            context.getSource().sendSuccess(() -> Component.translatable(
+                    "gravityphysicslib.command.clear.all", entities.size()), true);
             return entities.size();
         } catch (CommandSyntaxException exception) {
             context.getSource().sendFailure(Component.literal(exception.getMessage()));
@@ -327,12 +347,39 @@ public final class GravityCommands {
             for (Entity entity : entities) {
                 GravityManager.INSTANCE.clearEntityState(entity, priority);
             }
-            context.getSource().sendSuccess(() -> Component.literal(
-                    "已清除 " + entities.size() + " 个实体优先级 " + priority + " 的重力状态。"), true);
+            context.getSource().sendSuccess(() -> Component.translatable(
+                    "gravityphysicslib.command.clear.one", entities.size(), priority), true);
             return entities.size();
         } catch (CommandSyntaxException exception) {
             context.getSource().sendFailure(Component.literal(exception.getMessage()));
             return 0;
         }
+    }
+
+    private static Component activeLabel(boolean active) {
+        return Component.translatable(active
+                ? "gravityphysicslib.command.state.active"
+                : "gravityphysicslib.command.state.inactive");
+    }
+
+    private static Component dragModeLabel(GravityConfig.DragMode mode) {
+        return Component.translatable(switch (mode) {
+            case OFF -> "gravityphysicslib.mode.drag.off";
+            case VANILLA -> "gravityphysicslib.mode.drag.vanilla";
+        });
+    }
+
+    private static Component jumpModeLabel(GravityConfig.JumpMode mode) {
+        return Component.translatable(switch (mode) {
+            case REALISTIC -> "gravityphysicslib.mode.jump.realistic";
+            case CONSTANT_HEIGHT -> "gravityphysicslib.mode.jump.constant_height";
+        });
+    }
+
+    private static Component fallDamageModeLabel(GravityConfig.FallDamageMode mode) {
+        return Component.translatable(switch (mode) {
+            case CALIBRATED -> "gravityphysicslib.mode.fall.calibrated";
+            case VANILLA -> "gravityphysicslib.mode.fall.vanilla";
+        });
     }
 }

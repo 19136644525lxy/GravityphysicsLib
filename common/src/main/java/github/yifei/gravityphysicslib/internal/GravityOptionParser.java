@@ -13,9 +13,29 @@ public final class GravityOptionParser {
     private GravityOptionParser() {
     }
 
+    /** An option parse failure carrying a translation key and its format arguments. */
+    public static final class ParseException extends IllegalArgumentException {
+        private final String translationKey;
+        private final Object[] args;
+
+        public ParseException(String translationKey, Object... args) {
+            super(translationKey);
+            this.translationKey = translationKey;
+            this.args = args;
+        }
+
+        public String translationKey() {
+            return translationKey;
+        }
+
+        public Object[] args() {
+            return args;
+        }
+    }
+
     public static GravityOptions parse(String raw) {
         if (raw == null || raw.isBlank()) {
-            throw new IllegalArgumentException("重力选项不能为空");
+            throw new ParseException("gravityphysicslib.option.error.empty");
         }
         GravityOptions options = GravityOptions.INHERIT;
         String trimmed = raw.trim();
@@ -25,14 +45,14 @@ public final class GravityOptionParser {
         for (String token : trimmed.split(",", -1)) {
             String entry = token.trim();
             if (entry.isEmpty()) {
-                throw new IllegalArgumentException("重力选项中有空项");
+                throw new ParseException("gravityphysicslib.option.error.empty_entry");
             }
             if (entry.equalsIgnoreCase("inherit")) {
-                throw new IllegalArgumentException("inherit 只能单独使用");
+                throw new ParseException("gravityphysicslib.option.error.inherit_alone");
             }
             int separator = entry.indexOf('=');
             if (separator <= 0 || separator == entry.length() - 1) {
-                throw new IllegalArgumentException("选项应为 键=值，例如 drag=vanilla：" + entry);
+                throw new ParseException("gravityphysicslib.option.error.format", entry);
             }
             String key = entry.substring(0, separator).trim().toLowerCase(Locale.ROOT);
             String value = entry.substring(separator + 1).trim().toLowerCase(Locale.ROOT);
@@ -40,8 +60,8 @@ public final class GravityOptionParser {
                 case "drag" -> options.withDragMode(parseDrag(value));
                 case "jump" -> options.withJumpMode(parseJump(value));
                 case "fall" -> options.withFallDamageMode(parseFall(value));
-                default -> throw new IllegalArgumentException(
-                        "未知选项键 " + key + "，可用：drag, jump, fall");
+                default -> throw new ParseException(
+                        "gravityphysicslib.option.error.unknown_key", key);
             };
         }
         return options;
@@ -52,8 +72,8 @@ public final class GravityOptionParser {
             case "off" -> GravityOptions.DragMode.OFF;
             case "vanilla" -> GravityOptions.DragMode.VANILLA;
             case "inherit" -> null;
-            default -> throw new IllegalArgumentException(
-                    "drag 只能为 off、vanilla 或 inherit：" + value);
+            default -> throw new ParseException(
+                    "gravityphysicslib.option.error.drag", value);
         };
     }
 
@@ -62,8 +82,8 @@ public final class GravityOptionParser {
             case "realistic" -> GravityOptions.JumpMode.REALISTIC;
             case "constant_height" -> GravityOptions.JumpMode.CONSTANT_HEIGHT;
             case "inherit" -> null;
-            default -> throw new IllegalArgumentException(
-                    "jump 只能为 realistic、constant_height 或 inherit：" + value);
+            default -> throw new ParseException(
+                    "gravityphysicslib.option.error.jump", value);
         };
     }
 
@@ -72,8 +92,8 @@ public final class GravityOptionParser {
             case "calibrated" -> GravityOptions.FallDamageMode.CALIBRATED;
             case "vanilla" -> GravityOptions.FallDamageMode.VANILLA;
             case "inherit" -> null;
-            default -> throw new IllegalArgumentException(
-                    "fall 只能为 calibrated、vanilla 或 inherit：" + value);
+            default -> throw new ParseException(
+                    "gravityphysicslib.option.error.fall", value);
         };
     }
 }
