@@ -54,4 +54,4 @@
 - `mc_gradle build --no-daemon --offline`：BUILD SUCCESSFUL（17 tasks，约 10 秒）；`common` 共 52 个单元测试通过（新增 `ZeroGravityMobWanderTest` 4 项，`GravityConfigTest` 覆盖 `zeroGravityMobWander` 默认值与非法/关闭配置）。
 - NeoForge 26.4 开发服务端 RCON 冒烟：`default global preset zero_g` 下普通生物（僵尸）无移动输入时 6 秒位移 1.76 格，恶魂（重写了 `travel`）6 秒位移 11.81 格，均通过自主漂移检查；`query` 显示 `zero_g`，服务端正常 `stop`。
 - 文档：README、API.md、COMMANDS.md 已补充 `zeroGravityMobWander`、自主漂移行为、`NoAI` 排除与生物速度上限；计划文档状态更新为已完成。
-- 发布：待提交并同步 main、Maven `maven` 分支与 GitHub Release `v0.1.0-alpha`。
+- 发布：已提交 main（`ff7de51`）并推送；Maven `maven` 分支（`cc26ab7`）与 GitHub Release `v0.1.0-alpha` 资产已同步。
