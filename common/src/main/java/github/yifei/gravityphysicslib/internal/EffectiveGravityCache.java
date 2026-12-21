@@ -55,4 +55,8 @@ final class EffectiveGravityCache {
     int size() {
         return entries.size();
     }
+
+    boolean isEmpty() {
+        return entries.isEmpty();
+    }
 }

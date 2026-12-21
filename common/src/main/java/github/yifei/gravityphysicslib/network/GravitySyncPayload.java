@@ -64,6 +64,9 @@ public record GravitySyncPayload(List<Entry> entries,
         this(entries, 0.0);
     }
 
+    /** Shared empty snapshot used when gravity is inactive. */
+    public static final GravitySyncPayload EMPTY = new GravitySyncPayload(List.of(), 0.0);
+
     @Override
     public Type<? extends CustomPacketPayload> type() {
         return TYPE;

@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -61,7 +62,9 @@ public final class GravityManager implements GravityService {
     private static final int SYNC_INTERVAL = 10;
     private static final double SYNC_RADIUS_SQR = 512.0 * 512.0;
     private static final double ZERO_GRAVITY_MAX_SPEED = 0.8;
-    private static final double ZERO_GRAVITY_MOB_MAX_SPEED = 0.35;
+    private static final int STEERING_CACHE_TICKS = 4;
+    private static final int STEERING_BLOCKED_CACHE_TICKS = 2;
+    private static final double STEERING_CACHE_DOT = 0.95;
     // addTicketWithRadius uses level = FULL(33) - radius. Radius 2 therefore
     // gives level 31 (ENTITY_TICKING) at the player's chunk and a local 5x5
     // chunk bubble, instead of loading the full view distance while skipping.
@@ -82,6 +85,10 @@ public final class GravityManager implements GravityService {
     private final Map<UUID, ChunkSkipTracker> transit = new HashMap<>();
     private final Map<UUID, ChunkAnchor> chunkAnchors = new HashMap<>();
     private final Map<UUID, GravitySyncPayload> lastClientSync = new HashMap<>();
+    private final Map<UUID, SteeringPlan> steeringPlans = new HashMap<>();
+    private final Map<Level, String> dimensionKeys = new IdentityHashMap<>();
+    private MinecraftServer cachedDataServer;
+    private GravityWorldData cachedWorldData;
     private volatile Map<UUID, ClientGravity> clientGravity = Map.of();
     private volatile double clientTerminalVelocity;
     private volatile GravityState configFallback = fallbackState(GravityConfig.get());
@@ -115,22 +122,27 @@ public final class GravityManager implements GravityService {
         if (!data.isActive()) {
             return GravityPresets.VANILLA;
         }
-        int cacheTtl = GravityConfig.get().cacheTtlTicks();
+        GravityConfig.Settings settings = GravityConfig.get();
+        int cacheTtl = settings.cacheTtlTicks();
         long now = server.getTickCount();
         String dimension = dimensionKey(entity.level());
         boolean hasZones = data.getZones().containsKey(dimension);
-        EffectiveGravityCache cache = cacheTtl > 0 && !hasZones ? gravityCache : null;
+        // Zones may change at any tick, so their entries live for a single
+        // tick: repeated hooks for the same entity still share one resolution
+        // while a zone change becomes visible on the following tick.
+        int effectiveTtl = hasZones ? Math.min(cacheTtl, 1) : cacheTtl;
+        EffectiveGravityCache cache = effectiveTtl > 0 ? gravityCache : null;
         if (cache != null) {
             GravityState cached = cache.get(entity.getUUID(), entity, dimension, now);
             if (cached != null) {
                 return cached;
             }
         }
-        ResolvedGravity resolved = resolveState(entity, server, data);
+        ResolvedGravity resolved = resolveState(entity, server, data, dimension, settings);
         GravityState computed = GravityComputeEvent.EVENT.invoker().compute(entity, resolved.state());
         GravityState state = computed == null ? resolved.state() : computed;
         if (cache != null) {
-            long ttlExpiry = now + cacheTtl;
+            long ttlExpiry = now + effectiveTtl;
             long expiry = resolved.earliestExpiry() == 0L
                     ? ttlExpiry
                     : Math.min(resolved.earliestExpiry(), ttlExpiry);
@@ -460,6 +472,8 @@ public final class GravityManager implements GravityService {
         clientGravity = Map.of();
         clientTerminalVelocity = 0.0;
         gravityCache.clear();
+        steeringPlans.clear();
+        dimensionKeys.clear();
         applyAllEntities(server);
         syncAllPlayers(server, true);
     }
@@ -487,30 +501,40 @@ public final class GravityManager implements GravityService {
     }
 
     public void onServerTick(MinecraftServer server) {
+        GravityConfig.Settings settings = GravityConfig.get();
         for (ServerLevel level : server.getAllLevels()) {
             for (ServerPlayer player : level.players()) {
-                tickTransit(player);
+                tickTransit(player, settings);
             }
         }
         if (++scanTimer >= SCAN_INTERVAL) {
             scanTimer = 0;
-            Set<UUID> present = new HashSet<>();
-            for (ServerLevel level : server.getAllLevels()) {
-                for (Entity entity : level.getAllEntities()) {
-                    present.add(entity.getUUID());
-                    if (entity instanceof LivingEntity living) {
-                        applyAttributes(living);
+            if (data(server).isActive()) {
+                boolean trackPresent = !gravityCache.isEmpty()
+                        || !transit.isEmpty() || !steeringPlans.isEmpty();
+                Set<UUID> present = trackPresent ? new HashSet<>() : null;
+                for (ServerLevel level : server.getAllLevels()) {
+                    for (Entity entity : level.getAllEntities()) {
+                        if (present != null) {
+                            present.add(entity.getUUID());
+                        }
+                        if (entity instanceof LivingEntity living) {
+                            applyAttributes(living);
+                        }
                     }
                 }
-            }
-            gravityCache.retainAll(present);
-            transit.keySet().removeIf(uuid -> {
-                if (!present.contains(uuid)) {
-                    releaseChunkAnchor(uuid);
-                    return true;
+                if (present != null) {
+                    gravityCache.retainAll(present);
+                    steeringPlans.keySet().removeIf(uuid -> !present.contains(uuid));
+                    transit.keySet().removeIf(uuid -> {
+                        if (!present.contains(uuid)) {
+                            releaseChunkAnchor(uuid);
+                            return true;
+                        }
+                        return false;
+                    });
                 }
-                return false;
-            });
+            }
         }
         if (clientSyncDirty) {
             clientSyncDirty = false;
@@ -518,7 +542,9 @@ public final class GravityManager implements GravityService {
         }
         if (++syncTimer >= SYNC_INTERVAL) {
             syncTimer = 0;
-            syncAllPlayers(server, false);
+            if (data(server).isActive()) {
+                syncAllPlayers(server, false);
+            }
         }
     }
 
@@ -580,8 +606,11 @@ public final class GravityManager implements GravityService {
      * and then drift freely under zero gravity and zero air drag.
      */
     public void applyZeroGravityLift(Entity entity) {
+        if (!entity.onGround()) {
+            return;
+        }
         double lift = GravityConfig.get().zeroGravityLift();
-        if (lift <= 0.0 || !entity.onGround()) {
+        if (lift <= 0.0) {
             return;
         }
         boolean sleeping = entity instanceof LivingEntity living && living.isSleeping();
@@ -632,8 +661,9 @@ public final class GravityManager implements GravityService {
         if (!(entity.level() instanceof ServerLevel serverLevel)) {
             return false;
         }
-        GravityWorldData data = data(serverLevel.getServer());
-        return data.isActive() && getEffectiveState(entity).factor() == 0.0;
+        // Inactive saves resolve to VANILLA (factor > 0), so no separate
+        // active check is needed here.
+        return getEffectiveState(entity).factor() == 0.0;
     }
 
     public boolean useNoAirDrag(Entity entity) {
@@ -708,24 +738,41 @@ public final class GravityManager implements GravityService {
         ZeroGravityMobSteering.Mobility mobility = mob == null ? null : classifyMob(mob);
         Vec3 current = entity.getDeltaMovement();
         if (mob != null && hasTarget) {
-            Vec3 from = centerOf(mob);
-            Vec3 toTarget = centerOf(target).subtract(from);
+            double fromX = mob.getX();
+            double fromY = mob.getY() + mob.getBbHeight() * 0.5;
+            double fromZ = mob.getZ();
+            double dx = target.getX() - fromX;
+            double dy = target.getY() + target.getBbHeight() * 0.5 - fromY;
+            double dz = target.getZ() - fromZ;
             double stopDistance = ZeroGravityMobSteering.PURSUIT_STOP_DISTANCE;
-            if (toTarget.lengthSqr() > stopDistance * stopDistance) {
-                Vec3 pursuitDirection = safeSteeringDirection(mob, from, toTarget);
+            if (dx * dx + dy * dy + dz * dz > stopDistance * stopDistance) {
+                ZeroGravityMobSteering.Direction pursuitDirection =
+                        safeSteeringDirection(mob, fromX, fromY, fromZ, dx, dy, dz);
                 if (pursuitDirection != null) {
                     double maxSpeed = ZeroGravityMobSteering.maxSpeed(mobility);
                     double maxAcceleration = thrust
                             * ZeroGravityMobSteering.thrustScale(mobility);
-                    Vec3 correction = pursuitDirection.scale(maxSpeed).subtract(current);
-                    if (correction.lengthSqr() > maxAcceleration * maxAcceleration) {
-                        correction = correction.normalize().scale(maxAcceleration);
+                    double vx = pursuitDirection.x() * maxSpeed - current.x;
+                    double vy = pursuitDirection.y() * maxSpeed - current.y;
+                    double vz = pursuitDirection.z() * maxSpeed - current.z;
+                    double correctionLengthSqr = vx * vx + vy * vy + vz * vz;
+                    if (correctionLengthSqr > maxAcceleration * maxAcceleration) {
+                        double scale = maxAcceleration / Math.sqrt(correctionLengthSqr);
+                        vx *= scale;
+                        vy *= scale;
+                        vz *= scale;
                     }
-                    Vec3 movement = current.add(correction);
-                    if (movement.lengthSqr() > maxSpeed * maxSpeed) {
-                        movement = movement.normalize().scale(maxSpeed);
+                    double mx = current.x + vx;
+                    double my = current.y + vy;
+                    double mz = current.z + vz;
+                    double movementLengthSqr = mx * mx + my * my + mz * mz;
+                    if (movementLengthSqr > maxSpeed * maxSpeed) {
+                        double scale = maxSpeed / Math.sqrt(movementLengthSqr);
+                        mx *= scale;
+                        my *= scale;
+                        mz *= scale;
                     }
-                    moveZeroGravity(mob, movement);
+                    moveZeroGravity(mob, mx, my, mz);
                     return true;
                 }
             }
@@ -735,23 +782,31 @@ public final class GravityManager implements GravityService {
         }
         Vec3 look = entity.getLookAngle();
         double yaw = Math.toRadians(entity.getYRot());
-        Vec3 left = new Vec3(Math.cos(yaw), 0.0, Math.sin(yaw));
-        Vec3 acceleration = look.scale(input.z * thrust)
-                .add(left.scale(input.x * thrust));
-        double vertical = (jump ? 1.0 : 0.0) - (shift ? 1.0 : 0.0);
-        if (vertical != 0.0) {
-            acceleration = acceleration.add(0.0, vertical * thrust, 0.0);
-        }
+        double forward = input.z * thrust;
+        double strafe = input.x * thrust;
+        double vertical = ((jump ? 1.0 : 0.0) - (shift ? 1.0 : 0.0)) * thrust;
+        double ax = look.x * forward + Math.cos(yaw) * strafe;
+        double ay = look.y * forward + vertical;
+        double az = look.z * forward + Math.sin(yaw) * strafe;
         if (mob != null) {
-            acceleration = acceleration.scale(ZeroGravityMobSteering.thrustScale(mobility));
+            double scale = ZeroGravityMobSteering.thrustScale(mobility);
+            ax *= scale;
+            ay *= scale;
+            az *= scale;
         }
-        Vec3 movement = current.add(acceleration);
+        double mx = current.x + ax;
+        double my = current.y + ay;
+        double mz = current.z + az;
         double maxSpeed = mob != null
                 ? ZeroGravityMobSteering.maxSpeed(mobility) : ZERO_GRAVITY_MAX_SPEED;
-        if (movement.lengthSqr() > maxSpeed * maxSpeed) {
-            movement = movement.normalize().scale(maxSpeed);
+        double movementLengthSqr = mx * mx + my * my + mz * mz;
+        if (movementLengthSqr > maxSpeed * maxSpeed) {
+            double scale = maxSpeed / Math.sqrt(movementLengthSqr);
+            mx *= scale;
+            my *= scale;
+            mz *= scale;
         }
-        moveZeroGravity(entity, movement);
+        moveZeroGravity(entity, mx, my, mz);
         return true;
     }
 
@@ -773,13 +828,19 @@ public final class GravityManager implements GravityService {
         if (!(thrust > 0.0) || !Double.isFinite(thrust)) {
             return;
         }
+        UUID uuid = mob.getUUID();
+        long mostSignificantBits = uuid.getMostSignificantBits();
+        long leastSignificantBits = uuid.getLeastSignificantBits();
+        int tickCount = mob.tickCount;
+        if (!ZeroGravityMobWander.isImpulseTick(
+                mostSignificantBits, leastSignificantBits, tickCount)) {
+            return;
+        }
         if (!isZeroGravity(mob)) {
             return;
         }
-        UUID uuid = mob.getUUID();
         ZeroGravityMobWander.Impulse impulse = ZeroGravityMobWander.impulse(
-                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(),
-                mob.tickCount, thrust);
+                mostSignificantBits, leastSignificantBits, tickCount, thrust);
         if (impulse == null) {
             return;
         }
@@ -789,19 +850,29 @@ public final class GravityManager implements GravityService {
         if (current.lengthSqr() >= maxSpeed * maxSpeed) {
             return;
         }
-        Vec3 desired = new Vec3(impulse.x(), impulse.y(), impulse.z());
-        Vec3 safeDirection = safeSteeringDirection(mob, centerOf(mob), desired);
+        ZeroGravityMobSteering.Direction safeDirection = safeSteeringDirection(
+                mob,
+                mob.getX(),
+                mob.getY() + mob.getBbHeight() * 0.5,
+                mob.getZ(),
+                impulse.x(), impulse.y(), impulse.z());
         if (safeDirection == null) {
             return;
         }
-        double magnitude = Math.sqrt(desired.x() * desired.x()
-                + desired.y() * desired.y() + desired.z() * desired.z())
+        double magnitude = Math.sqrt(impulse.x() * impulse.x()
+                + impulse.y() * impulse.y() + impulse.z() * impulse.z())
                 * ZeroGravityMobSteering.thrustScale(mobility);
-        Vec3 movement = current.add(safeDirection.scale(magnitude));
-        if (movement.lengthSqr() > maxSpeed * maxSpeed) {
-            movement = movement.normalize().scale(maxSpeed);
+        double mx = current.x + safeDirection.x() * magnitude;
+        double my = current.y + safeDirection.y() * magnitude;
+        double mz = current.z + safeDirection.z() * magnitude;
+        double movementLengthSqr = mx * mx + my * my + mz * mz;
+        if (movementLengthSqr > maxSpeed * maxSpeed) {
+            double scale = maxSpeed / Math.sqrt(movementLengthSqr);
+            mx *= scale;
+            my *= scale;
+            mz *= scale;
         }
-        moveZeroGravity(mob, movement);
+        moveZeroGravity(mob, mx, my, mz);
     }
 
     private static boolean isValidPursuitTarget(Mob mob, LivingEntity target) {
@@ -820,37 +891,58 @@ public final class GravityManager implements GravityService {
                 navigation instanceof WaterBoundPathNavigation);
     }
 
-    private static Vec3 centerOf(Entity entity) {
-        Vec3 position = entity.position();
-        return new Vec3(position.x, position.y + entity.getBbHeight() * 0.5, position.z);
-    }
-
-    private static void moveZeroGravity(Entity entity, Vec3 movement) {
-        entity.setDeltaMovement(movement);
-        entity.move(MoverType.SELF, movement);
+    private static void moveZeroGravity(Entity entity, double x, double y, double z) {
+        entity.setDeltaMovement(x, y, z);
+        entity.move(MoverType.SELF, new Vec3(x, y, z));
     }
 
     /**
      * Samples a short ray toward the desired direction and returns the first
-     * obstacle-free candidate from the avoidance fan.
+     * obstacle-free candidate from the avoidance fan. A short-lived per-mob
+     * cache avoids repeating the same block ray casts on every tick; the cache
+     * is discarded when the desired direction turns substantially or expires.
      */
-    private static Vec3 safeSteeringDirection(Mob mob, Vec3 from, Vec3 desired) {
-        List<ZeroGravityMobSteering.Direction> candidates =
-                ZeroGravityMobSteering.avoidanceDirections(desired.x, desired.y, desired.z);
-        if (candidates.isEmpty()) {
+    private ZeroGravityMobSteering.Direction safeSteeringDirection(
+            Mob mob, double fromX, double fromY, double fromZ,
+            double dx, double dy, double dz) {
+        ZeroGravityMobSteering.Frame frame = ZeroGravityMobSteering.frame(dx, dy, dz);
+        if (frame == null) {
             return null;
+        }
+        boolean cacheable = !mob.level().isClientSide();
+        int now = mob.tickCount;
+        if (cacheable) {
+            SteeringPlan cached = steeringPlans.get(mob.getUUID());
+            if (cached != null && cached.owner() == mob && now < cached.expiresAtTick()
+                    && frame.x() * cached.goalX() + frame.y() * cached.goalY()
+                    + frame.z() * cached.goalZ() >= STEERING_CACHE_DOT) {
+                return cached.direction();
+            }
         }
         double probe = Math.max(1.25, mob.getBbHeight() * 0.5 + 0.5);
         Level level = mob.level();
-        for (ZeroGravityMobSteering.Direction direction : candidates) {
+        Vec3 from = new Vec3(fromX, fromY, fromZ);
+        ZeroGravityMobSteering.Direction chosen = null;
+        for (int index = 0; index < ZeroGravityMobSteering.AVOIDANCE_DIRECTION_COUNT; index++) {
+            ZeroGravityMobSteering.Direction direction =
+                    ZeroGravityMobSteering.avoidanceDirection(frame, index);
+            if (direction == null) {
+                continue;
+            }
             Vec3 to = from.add(direction.x() * probe, direction.y() * probe, direction.z() * probe);
             BlockHitResult hit = level.clip(new ClipContext(
                     from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob));
             if (hit == null || hit.getType() == HitResult.Type.MISS) {
-                return new Vec3(direction.x(), direction.y(), direction.z());
+                chosen = direction;
+                break;
             }
         }
-        return null;
+        if (cacheable) {
+            int ttl = chosen == null ? STEERING_BLOCKED_CACHE_TICKS : STEERING_CACHE_TICKS;
+            steeringPlans.put(mob.getUUID(), new SteeringPlan(
+                    mob, now + ttl, frame.x(), frame.y(), frame.z(), chosen));
+        }
+        return chosen;
     }
 
     /** Called by the S2C receiver after it is queued onto the client main thread. */
@@ -879,6 +971,10 @@ public final class GravityManager implements GravityService {
 
     public void onServerStopping() {
         releaseAllChunkAnchors();
+        steeringPlans.clear();
+        dimensionKeys.clear();
+        cachedWorldData = null;
+        cachedDataServer = null;
         clearClientSync();
     }
 
@@ -911,10 +1007,10 @@ public final class GravityManager implements GravityService {
     }
 
     private GravitySyncPayload buildClientSnapshot(ServerPlayer player) {
-        List<GravitySyncPayload.Entry> entries = new ArrayList<>();
         if (!(player.level() instanceof ServerLevel level) || !isActive(level)) {
-            return new GravitySyncPayload(entries, 0.0);
+            return GravitySyncPayload.EMPTY;
         }
+        List<GravitySyncPayload.Entry> entries = new ArrayList<>();
         GravityConfig.Settings settings = GravityConfig.get();
         for (Entity entity : level.getAllEntities()) {
             if (entity == player || entity.distanceToSqr(player) > SYNC_RADIUS_SQR) {
@@ -1004,11 +1100,19 @@ public final class GravityManager implements GravityService {
 
     private static void setMultiplier(AttributeInstance instance, Identifier id, double amount) {
         if (Math.abs(amount) < 1.0E-9) {
-            instance.removeModifier(id);
-        } else {
-            instance.addOrUpdateTransientModifier(new AttributeModifier(
-                    id, amount, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+            if (instance.getModifier(id) != null) {
+                instance.removeModifier(id);
+            }
+            return;
         }
+        AttributeModifier existing = instance.getModifier(id);
+        if (existing != null
+                && existing.operation() == AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+                && Math.abs(existing.amount() - amount) < 1.0E-9) {
+            return;
+        }
+        instance.addOrUpdateTransientModifier(new AttributeModifier(
+                id, amount, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
     }
 
     static GravityOptions.DragMode resolveDragMode(GravityState state, GravityConfig.Settings settings) {
@@ -1054,7 +1158,7 @@ public final class GravityManager implements GravityService {
                                        net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute,
                                        Identifier id) {
         AttributeInstance instance = entity.getAttribute(attribute);
-        if (instance != null) {
+        if (instance != null && instance.getModifier(id) != null) {
             instance.removeModifier(id);
         }
     }
@@ -1063,8 +1167,7 @@ public final class GravityManager implements GravityService {
     // Chunk-skip transit tracking
     // ------------------------------------------------------------------
 
-    private void tickTransit(ServerPlayer player) {
-        GravityConfig.Settings settings = GravityConfig.get();
+    private void tickTransit(ServerPlayer player, GravityConfig.Settings settings) {
         Vec3 position = player.position();
         ChunkSkipTracker tracker = transit.computeIfAbsent(player.getUUID(),
                 ignored -> new ChunkSkipTracker());
@@ -1174,6 +1277,11 @@ public final class GravityManager implements GravityService {
                                  Double terminalVelocity, boolean zeroGravity) {
     }
 
+    private record SteeringPlan(Entity owner, int expiresAtTick,
+                                double goalX, double goalY, double goalZ,
+                                ZeroGravityMobSteering.Direction direction) {
+    }
+
     private record ChunkAnchor(ServerLevel level, ChunkPos pos) {
     }
 
@@ -1199,18 +1307,20 @@ public final class GravityManager implements GravityService {
     // Resolution and storage helpers
     // ------------------------------------------------------------------
 
-    private ResolvedGravity resolveState(Entity entity, MinecraftServer server, GravityWorldData data) {
+    private ResolvedGravity resolveState(Entity entity, MinecraftServer server, GravityWorldData data,
+                                         String dimension, GravityConfig.Settings settings) {
         GravityWorldData.StoredDefault globalDefault = data.getGlobalDefault();
         GravityState best = globalDefault != null
                 ? globalDefault.toState(PRIORITY_GLOBAL_DEFAULT)
                 : configFallback;
         long earliestExpiry = 0L;
         GravityWorldData.StoredDefault dimensionDefault =
-                data.getDimensionDefaults().get(dimensionKey(entity.level()));
+                data.getDimensionDefaults().get(dimension);
         if (dimensionDefault != null) {
             best = dimensionDefault.toState(PRIORITY_DIMENSION_DEFAULT);
         }
-        Map<String, Map<Integer, GravityWorldData.StoredState>> statesByUuid = stateMap(server, data);
+        Map<String, Map<Integer, GravityWorldData.StoredState>> statesByUuid =
+                settings.persistentEntityStates() ? data.getEntityStates() : transientStates;
         String key = entity.getUUID().toString();
         Map<Integer, GravityWorldData.StoredState> states = statesByUuid.get(key);
         if (states != null) {
@@ -1241,7 +1351,6 @@ public final class GravityManager implements GravityService {
         }
         // Zones sit above entity states on priority but below providers; a zone's
         // state carries its own priority, just like a provider's state does.
-        String dimension = dimensionKey(entity.level());
         Map<String, GravityWorldData.StoredZone> zones = data.getZones().get(dimension);
         if (zones != null) {
             Vec3 position = entity.position();
@@ -1302,10 +1411,22 @@ public final class GravityManager implements GravityService {
     }
 
     private GravityWorldData data(MinecraftServer server) {
-        return server.getDataStorage().computeIfAbsent(GravityWorldData.TYPE);
+        if (server == cachedDataServer && cachedWorldData != null) {
+            return cachedWorldData;
+        }
+        GravityWorldData loaded = server.getDataStorage().computeIfAbsent(GravityWorldData.TYPE);
+        cachedDataServer = server;
+        cachedWorldData = loaded;
+        dimensionKeys.clear();
+        return loaded;
     }
 
-    private static String dimensionKey(Level level) {
-        return level.dimension().identifier().toString();
+    private String dimensionKey(Level level) {
+        String key = dimensionKeys.get(level);
+        if (key == null) {
+            key = level.dimension().identifier().toString();
+            dimensionKeys.put(level, key);
+        }
+        return key;
     }
 }

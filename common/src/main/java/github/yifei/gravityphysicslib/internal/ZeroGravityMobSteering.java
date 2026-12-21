@@ -12,6 +12,7 @@ public final class ZeroGravityMobSteering {
     public static final double PURSUIT_RANGE = 32.0;
     public static final double PURSUIT_RANGE_SQR = PURSUIT_RANGE * PURSUIT_RANGE;
     public static final double PURSUIT_STOP_DISTANCE = 0.75;
+    public static final int AVOIDANCE_DIRECTION_COUNT = 8;
 
     private ZeroGravityMobSteering() {
     }
@@ -25,6 +26,14 @@ public final class ZeroGravityMobSteering {
 
     /** A normalized steering direction. */
     public record Direction(double x, double y, double z) {
+    }
+
+    /**
+     * Pre-computed basis for the avoidance fan. Building it once lets callers
+     * probe candidates lazily instead of allocating all eight directions on
+     * every entity tick.
+     */
+    public record Frame(double x, double y, double z, double sideX, double sideZ) {
     }
 
     public static Mobility classify(boolean flyingNavigation, boolean waterNavigation) {
@@ -53,21 +62,14 @@ public final class ZeroGravityMobSteering {
         };
     }
 
-    /**
-     * Returns normalized candidate directions in preference order: straight
-     * toward the goal first, then upward and lateral detours for obstacle
-     * avoidance. The first candidate is always the original direction when it
-     * is non-zero.
-     */
-    public static List<Direction> avoidanceDirections(double dx, double dy, double dz) {
+    public static Frame frame(double dx, double dy, double dz) {
         double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (!(length > 1.0E-6) || !Double.isFinite(length)) {
-            return List.of();
+            return null;
         }
         double x = dx / length;
         double y = dy / length;
         double z = dz / length;
-
         double sideX = -z;
         double sideZ = x;
         double sideLength = Math.sqrt(sideX * sideX + sideZ * sideZ);
@@ -78,23 +80,60 @@ public final class ZeroGravityMobSteering {
             sideX = 1.0;
             sideZ = 0.0;
         }
+        return new Frame(x, y, z, sideX, sideZ);
+    }
 
+    /**
+     * Builds one candidate direction of the avoidance fan on demand.
+     */
+    public static Direction avoidanceDirection(Frame frame, int index) {
+        if (frame == null) {
+            return null;
+        }
+        double x = frame.x();
+        double y = frame.y();
+        double z = frame.z();
+        double sideX = frame.sideX();
+        double sideZ = frame.sideZ();
+        return switch (index) {
+            case 0 -> normalize(x, y, z);
+            case 1 -> normalize(x * 0.8, y + 0.6, z * 0.8);
+            case 2 -> normalize(x + sideX * 0.8, y, z + sideZ * 0.8);
+            case 3 -> normalize(x - sideX * 0.8, y, z - sideZ * 0.8);
+            case 4 -> normalize(x * 0.5, y + 0.9, z * 0.5);
+            case 5 -> normalize(x + sideX * 0.7, y + 0.5, z + sideZ * 0.7);
+            case 6 -> normalize(x - sideX * 0.7, y + 0.5, z - sideZ * 0.7);
+            case 7 -> normalize(x * 0.8, y - 0.5, z * 0.8);
+            default -> null;
+        };
+    }
+
+    /**
+     * Returns normalized candidate directions in preference order: straight
+     * toward the goal first, then upward and lateral detours for obstacle
+     * avoidance. The first candidate is always the original direction when it
+     * is non-zero.
+     */
+    public static List<Direction> avoidanceDirections(double dx, double dy, double dz) {
+        Frame frame = frame(dx, dy, dz);
+        if (frame == null) {
+            return List.of();
+        }
         List<Direction> directions = new ArrayList<>(8);
-        add(directions, x, y, z);
-        add(directions, x * 0.8, y + 0.6, z * 0.8);
-        add(directions, x + sideX * 0.8, y, z + sideZ * 0.8);
-        add(directions, x - sideX * 0.8, y, z - sideZ * 0.8);
-        add(directions, x * 0.5, y + 0.9, z * 0.5);
-        add(directions, x + sideX * 0.7, y + 0.5, z + sideZ * 0.7);
-        add(directions, x - sideX * 0.7, y + 0.5, z - sideZ * 0.7);
-        add(directions, x * 0.8, y - 0.5, z * 0.8);
+        for (int index = 0; index < AVOIDANCE_DIRECTION_COUNT; index++) {
+            Direction direction = avoidanceDirection(frame, index);
+            if (direction != null) {
+                directions.add(direction);
+            }
+        }
         return directions;
     }
 
-    private static void add(List<Direction> directions, double x, double y, double z) {
+    private static Direction normalize(double x, double y, double z) {
         double length = Math.sqrt(x * x + y * y + z * z);
         if (length > 1.0E-6 && Double.isFinite(length)) {
-            directions.add(new Direction(x / length, y / length, z / length));
+            return new Direction(x / length, y / length, z / length);
         }
+        return null;
     }
 }

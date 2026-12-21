@@ -8,8 +8,10 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EffectiveGravityCacheTest {
     private static final UUID ENTITY_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -81,5 +83,19 @@ class EffectiveGravityCacheTest {
         assertEquals(2, cache.size());
         assertSame(GravityPresets.EARTH, cache.get(kept, owner, "minecraft:overworld", 1L));
         assertNull(cache.get(dropped, owner, "minecraft:overworld", 1L));
+    }
+
+    @Test
+    void reportsEmptyStateAndRecoversAfterClear() {
+        EffectiveGravityCache cache = new EffectiveGravityCache();
+        Object owner = new Object();
+        assertTrue(cache.isEmpty());
+
+        cache.put(ENTITY_ID, owner, "minecraft:overworld", GravityPresets.EARTH, 0L);
+        assertFalse(cache.isEmpty());
+
+        cache.retainAll(Set.of());
+        assertTrue(cache.isEmpty());
+        assertEquals(0, cache.size());
     }
 }

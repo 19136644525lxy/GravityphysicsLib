@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ZeroGravityMobSteeringTest {
@@ -59,5 +61,20 @@ class ZeroGravityMobSteeringTest {
             assertTrue(Double.isFinite(direction.z()));
         }
         assertEquals(1.0, vertical.get(0).y(), 1.0E-9);
+    }
+
+    @Test
+    void lazyFanMatchesTheFullListAndRejectsUnknownIndexes() {
+        ZeroGravityMobSteering.Frame frame = ZeroGravityMobSteering.frame(3.0, 4.0, 0.0);
+        assertNotNull(frame);
+        List<ZeroGravityMobSteering.Direction> fan =
+                ZeroGravityMobSteering.avoidanceDirections(3.0, 4.0, 0.0);
+        for (int index = 0; index < ZeroGravityMobSteering.AVOIDANCE_DIRECTION_COUNT; index++) {
+            assertEquals(fan.get(index), ZeroGravityMobSteering.avoidanceDirection(frame, index));
+        }
+        assertNull(ZeroGravityMobSteering.avoidanceDirection(
+                frame, ZeroGravityMobSteering.AVOIDANCE_DIRECTION_COUNT));
+        assertNull(ZeroGravityMobSteering.avoidanceDirection(null, 0));
+        assertNull(ZeroGravityMobSteering.frame(0.0, 0.0, 0.0));
     }
 }
