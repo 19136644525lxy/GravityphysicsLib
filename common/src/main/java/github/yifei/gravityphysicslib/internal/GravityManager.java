@@ -1,0 +1,898 @@
+package github.yifei.gravityphysicslib.internal;
+
+import dev.architectury.event.EventResult;
+import dev.architectury.networking.NetworkManager;
+import github.yifei.gravityphysicslib.GravityPhysicsLib;
+import github.yifei.gravityphysicslib.api.GravityChangeEvent;
+import github.yifei.gravityphysicslib.api.GravityComputeEvent;
+import github.yifei.gravityphysicslib.api.GravityOptions;
+import github.yifei.gravityphysicslib.api.GravityPhysics;
+import github.yifei.gravityphysicslib.api.GravityPresets;
+import github.yifei.gravityphysicslib.api.GravityProvider;
+import github.yifei.gravityphysicslib.api.GravityService;
+import github.yifei.gravityphysicslib.api.GravityState;
+import github.yifei.gravityphysicslib.api.GravityVector;
+import github.yifei.gravityphysicslib.config.GravityConfig;
+import github.yifei.gravityphysicslib.network.GravitySyncPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * Server-authoritative implementation of the public gravity service.
+ */
+public final class GravityManager implements GravityService {
+    public static final GravityManager INSTANCE = new GravityManager();
+
+    private static final int SCAN_INTERVAL = 20;
+    private static final int SYNC_INTERVAL = 10;
+    private static final double SYNC_RADIUS_SQR = 512.0 * 512.0;
+    // addTicketWithRadius uses level = FULL(33) - radius. Radius 2 therefore
+    // gives level 31 (ENTITY_TICKING) at the player's chunk and a local 5x5
+    // chunk bubble, instead of loading the full view distance while skipping.
+    private static final int CHUNK_ANCHOR_RADIUS = 2;
+    private static final Identifier GRAVITY_MODIFIER =
+            Identifier.fromNamespaceAndPath(GravityPhysicsLib.MOD_ID, "gravity");
+    private static final Identifier AIR_DRAG_MODIFIER =
+            Identifier.fromNamespaceAndPath(GravityPhysicsLib.MOD_ID, "air_drag");
+    private static final Identifier JUMP_MODIFIER =
+            Identifier.fromNamespaceAndPath(GravityPhysicsLib.MOD_ID, "jump_strength");
+    private static final int PRIORITY_CONFIG_DEFAULT = Integer.MIN_VALUE;
+    private static final int PRIORITY_GLOBAL_DEFAULT = Integer.MIN_VALUE + 1;
+    private static final int PRIORITY_DIMENSION_DEFAULT = Integer.MIN_VALUE + 2;
+
+    private final List<GravityProvider> providers = new CopyOnWriteArrayList<>();
+    private final EffectiveGravityCache gravityCache = new EffectiveGravityCache();
+    private final Map<String, Map<Integer, GravityWorldData.StoredState>> transientStates = new HashMap<>();
+    private final Map<UUID, ChunkSkipTracker> transit = new HashMap<>();
+    private final Map<UUID, ChunkAnchor> chunkAnchors = new HashMap<>();
+    private final Map<UUID, GravitySyncPayload> lastClientSync = new HashMap<>();
+    private volatile Map<UUID, ClientGravity> clientGravity = Map.of();
+    private volatile GravityState configFallback = fallbackState(GravityConfig.get());
+    private int scanTimer;
+    private int syncTimer;
+    private boolean clientSyncDirty;
+
+    private GravityManager() {
+    }
+
+    // ------------------------------------------------------------------
+    // GravityService
+    // ------------------------------------------------------------------
+
+    @Override
+    public boolean isActive(Level level) {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return false;
+        }
+        return data(serverLevel.getServer()).isActive();
+    }
+
+    @Override
+    public GravityState getEffectiveState(Entity entity) {
+        Objects.requireNonNull(entity, "entity");
+        if (!(entity.level() instanceof ServerLevel serverLevel)) {
+            return GravityPresets.VANILLA;
+        }
+        MinecraftServer server = serverLevel.getServer();
+        GravityWorldData data = data(server);
+        if (!data.isActive()) {
+            return GravityPresets.VANILLA;
+        }
+        int cacheTtl = GravityConfig.get().cacheTtlTicks();
+        long now = server.getTickCount();
+        String dimension = dimensionKey(entity.level());
+        EffectiveGravityCache cache = cacheTtl > 0 ? gravityCache : null;
+        if (cache != null) {
+            GravityState cached = cache.get(entity.getUUID(), entity, dimension, now);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        ResolvedGravity resolved = resolveState(entity, server, data);
+        GravityState computed = GravityComputeEvent.EVENT.invoker().compute(entity, resolved.state());
+        GravityState state = computed == null ? resolved.state() : computed;
+        if (cache != null) {
+            long ttlExpiry = now + cacheTtl;
+            long expiry = resolved.earliestExpiry() == 0L
+                    ? ttlExpiry
+                    : Math.min(resolved.earliestExpiry(), ttlExpiry);
+            cache.put(entity.getUUID(), entity, dimension, state, expiry);
+        }
+        return state;
+    }
+
+    @Override
+    public GravityVector getEffectiveGravity(Entity entity) {
+        return getEffectiveState(entity).vector();
+    }
+
+    @Override
+    public void setEntityState(Entity entity, GravityState state, int priority) {
+        setEntityState(entity, state, priority, 0);
+    }
+
+    @Override
+    public void setEntityState(Entity entity, GravityState state, int priority, int durationTicks) {
+        Objects.requireNonNull(entity, "entity");
+        Objects.requireNonNull(state, "state");
+        if (!(entity.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        MinecraftServer server = serverLevel.getServer();
+        GravityWorldData data = data(server);
+        GravityState newState = state.withPriority(priority);
+        GravityState oldState = getEffectiveState(entity);
+        EventResult result = GravityChangeEvent.EVENT.invoker()
+                .stateChange(entity, oldState, newState, false);
+        if (result != null && result.isFalse()) {
+            return;
+        }
+        long expiresAt = durationTicks > 0
+                ? (long) server.getTickCount() + durationTicks
+                : 0L;
+        GravityWorldData.StoredState stored = new GravityWorldData.StoredState(
+                newState.id(), newState.factor(), priority, expiresAt, newState.options());
+        stateMap(server, data)
+                .computeIfAbsent(entity.getUUID().toString(), ignored -> new HashMap<>())
+                .put(priority, stored);
+        markStatesDirty(server, data);
+        gravityCache.invalidate(entity.getUUID());
+        applyEntity(entity);
+        syncAllPlayers(server, false);
+    }
+
+    @Override
+    public void clearEntityState(Entity entity, int priority) {
+        if (!(entity.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        MinecraftServer server = serverLevel.getServer();
+        GravityWorldData data = data(server);
+        Map<Integer, GravityWorldData.StoredState> states =
+                stateMap(server, data).get(entity.getUUID().toString());
+        if (states == null || !states.containsKey(priority)) {
+            return;
+        }
+        GravityState oldState = getEffectiveState(entity);
+        EventResult result = GravityChangeEvent.EVENT.invoker()
+                .stateChange(entity, oldState, null, true);
+        if (result != null && result.isFalse()) {
+            return;
+        }
+        states.remove(priority);
+        if (states.isEmpty()) {
+            stateMap(server, data).remove(entity.getUUID().toString());
+        }
+        markStatesDirty(server, data);
+        gravityCache.invalidate(entity.getUUID());
+        applyEntity(entity);
+        syncAllPlayers(server, false);
+    }
+
+    @Override
+    public void clearEntityStates(Entity entity) {
+        if (!(entity.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        MinecraftServer server = serverLevel.getServer();
+        GravityWorldData data = data(server);
+        Map<Integer, GravityWorldData.StoredState> states =
+                stateMap(server, data).get(entity.getUUID().toString());
+        if (states == null || states.isEmpty()) {
+            return;
+        }
+        GravityState oldState = getEffectiveState(entity);
+        EventResult result = GravityChangeEvent.EVENT.invoker()
+                .stateChange(entity, oldState, null, true);
+        if (result != null && result.isFalse()) {
+            return;
+        }
+        stateMap(server, data).remove(entity.getUUID().toString());
+        markStatesDirty(server, data);
+        gravityCache.invalidate(entity.getUUID());
+        applyEntity(entity);
+        syncAllPlayers(server, false);
+    }
+
+    @Override
+    public boolean activate(Level level) {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return false;
+        }
+        MinecraftServer server = serverLevel.getServer();
+        GravityWorldData data = data(server);
+        if (data.isActive()) {
+            return false;
+        }
+        data.setActive(true);
+        data.setDirty();
+        gravityCache.clear();
+        applyAllEntities(server);
+        syncAllPlayers(server, true);
+        return true;
+    }
+
+    @Override
+    public Optional<GravityState> getGlobalDefault(Level context) {
+        if (!(context instanceof ServerLevel level)) {
+            return Optional.empty();
+        }
+        GravityWorldData.StoredDefault stored = data(level.getServer()).getGlobalDefault();
+        return stored == null
+                ? Optional.empty()
+                : Optional.of(stored.toState(PRIORITY_GLOBAL_DEFAULT));
+    }
+
+    @Override
+    public void setGlobalDefault(Level context, GravityState state) {
+        Objects.requireNonNull(state, "state");
+        if (!(context instanceof ServerLevel level)) {
+            return;
+        }
+        MinecraftServer server = level.getServer();
+        data(server).setGlobalDefault(new GravityWorldData.StoredDefault(
+                state.id(), state.factor(), state.options()));
+        refreshDefaults(server);
+    }
+
+    @Override
+    public void clearGlobalDefault(Level context) {
+        if (!(context instanceof ServerLevel level)) {
+            return;
+        }
+        MinecraftServer server = level.getServer();
+        data(server).setGlobalDefault(null);
+        refreshDefaults(server);
+    }
+
+    @Override
+    public Optional<GravityState> getDimensionDefault(Level level) {
+        if (!(level instanceof ServerLevel)) {
+            return Optional.empty();
+        }
+        GravityWorldData.StoredDefault stored =
+                data(level.getServer()).getDimensionDefaults().get(dimensionKey(level));
+        return stored == null
+                ? Optional.empty()
+                : Optional.of(stored.toState(PRIORITY_DIMENSION_DEFAULT));
+    }
+
+    @Override
+    public void setDimensionDefault(Level level, GravityState state) {
+        Objects.requireNonNull(state, "state");
+        if (!(level instanceof ServerLevel)) {
+            return;
+        }
+        MinecraftServer server = level.getServer();
+        data(server).setDimensionDefault(dimensionKey(level),
+                new GravityWorldData.StoredDefault(state.id(), state.factor(), state.options()));
+        refreshDefaults(server);
+    }
+
+    @Override
+    public void clearDimensionDefault(Level level) {
+        if (!(level instanceof ServerLevel)) {
+            return;
+        }
+        MinecraftServer server = level.getServer();
+        data(server).setDimensionDefault(dimensionKey(level), null);
+        refreshDefaults(server);
+    }
+
+    private void refreshDefaults(MinecraftServer server) {
+        gravityCache.clear();
+        applyAllEntities(server);
+        syncAllPlayers(server, true);
+    }
+
+    @Override
+    public void registerProvider(GravityProvider provider) {
+        Objects.requireNonNull(provider, "provider");
+        if (!providers.contains(provider)) {
+            providers.add(provider);
+            gravityCache.clear();
+        }
+    }
+
+    @Override
+    public void unregisterProvider(GravityProvider provider) {
+        if (providers.remove(provider)) {
+            gravityCache.clear();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Lifecycle hooks
+    // ------------------------------------------------------------------
+
+    public void onServerStarted(MinecraftServer server) {
+        GravityConfig.Settings settings = GravityConfig.get();
+        GravityWorldData data = data(server);
+        if (!settings.persistentEntityStates() && !data.getEntityStates().isEmpty()) {
+            data.getEntityStates().clear();
+            data.setDirty();
+        }
+        if (!data.isActive()
+                && settings.autoActivateForDependents()
+                && GravityPhysicsLib.hasRequiredDependency()) {
+            data.setActive(true);
+            data.setDirty();
+            GravityPhysicsLib.LOGGER.info("Activated realistic gravity for a save with a dependent mod");
+        }
+        scanTimer = 0;
+        syncTimer = 0;
+        clientSyncDirty = false;
+        configFallback = fallbackState(settings);
+        transientStates.clear();
+        transit.clear();
+        chunkAnchors.clear();
+        lastClientSync.clear();
+        clientGravity = Map.of();
+        gravityCache.clear();
+        applyAllEntities(server);
+        syncAllPlayers(server, true);
+    }
+
+    public void reloadConfig(MinecraftServer server) {
+        GravityConfig.Settings settings = GravityConfig.reload();
+        configFallback = fallbackState(settings);
+        gravityCache.clear();
+        GravityWorldData data = data(server);
+        if (!settings.persistentEntityStates()) {
+            if (!data.getEntityStates().isEmpty()) {
+                data.getEntityStates().clear();
+                data.setDirty();
+            }
+        } else if (!transientStates.isEmpty()) {
+            transientStates.forEach((uuid, states) ->
+                    data.getEntityStates()
+                            .computeIfAbsent(uuid, ignored -> new HashMap<>())
+                            .putAll(states));
+            transientStates.clear();
+            data.setDirty();
+        }
+        applyAllEntities(server);
+        syncAllPlayers(server, true);
+    }
+
+    public void onServerTick(MinecraftServer server) {
+        for (ServerLevel level : server.getAllLevels()) {
+            for (ServerPlayer player : level.players()) {
+                tickTransit(player);
+            }
+        }
+        if (++scanTimer >= SCAN_INTERVAL) {
+            scanTimer = 0;
+            Set<UUID> present = new HashSet<>();
+            for (ServerLevel level : server.getAllLevels()) {
+                for (Entity entity : level.getAllEntities()) {
+                    present.add(entity.getUUID());
+                    if (entity instanceof LivingEntity living) {
+                        applyAttributes(living);
+                    }
+                }
+            }
+            gravityCache.retainAll(present);
+            transit.keySet().removeIf(uuid -> {
+                if (!present.contains(uuid)) {
+                    releaseChunkAnchor(uuid);
+                    return true;
+                }
+                return false;
+            });
+        }
+        if (clientSyncDirty) {
+            clientSyncDirty = false;
+            syncAllPlayers(server, false);
+        }
+        if (++syncTimer >= SYNC_INTERVAL) {
+            syncTimer = 0;
+            syncAllPlayers(server, false);
+        }
+    }
+
+    /**
+     * Applies gravity attributes as soon as a newly added entity or joining
+     * player is known to the server, without waiting for the periodic scan.
+     */
+    public void onEntityAdded(Entity entity) {
+        gravityCache.invalidate(entity.getUUID());
+        applyEntity(entity);
+        if (!(entity instanceof LivingEntity)
+                && entity.level() instanceof ServerLevel level
+                && isActive(level)) {
+            clientSyncDirty = true;
+        }
+    }
+
+    private void applyAllEntities(MinecraftServer server) {
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (entity instanceof LivingEntity living) {
+                    applyAttributes(living);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Physics hooks (called by mixins)
+    // ------------------------------------------------------------------
+
+    /** Returns a replacement gravity for non-living entities, or null for vanilla/attribute handling. */
+    public Double customGravity(Entity entity) {
+        if (entity instanceof LivingEntity) {
+            return null;
+        }
+        if (entity.level().isClientSide()) {
+            if (entity.isNoGravity()) {
+                return null;
+            }
+            ClientGravity state = clientGravity.get(entity.getUUID());
+            return state != null && state.customGravity() ? state.gravity() : null;
+        }
+        if (!(entity.level() instanceof ServerLevel serverLevel)) {
+            return null;
+        }
+        GravityWorldData data = data(serverLevel.getServer());
+        if (!data.isActive() || entity.isNoGravity()) {
+            return null;
+        }
+        return getEffectiveState(entity).acceleration();
+    }
+
+    public boolean useNoAirDrag(Entity entity) {
+        if (entity.level().isClientSide()) {
+            ClientGravity state = clientGravity.get(entity.getUUID());
+            return state != null && state.noAirDrag();
+        }
+        if (!(entity.level() instanceof ServerLevel) || !isActive(entity.level())) {
+            return false;
+        }
+        return resolveDragMode(getEffectiveState(entity), GravityConfig.get())
+                == GravityOptions.DragMode.OFF;
+    }
+
+    /** Called by the S2C receiver after it is queued onto the client main thread. */
+    public void applyClientSync(List<GravitySyncPayload.Entry> entries) {
+        Map<UUID, ClientGravity> next = new HashMap<>();
+        for (GravitySyncPayload.Entry entry : entries) {
+            next.put(entry.entityId(), new ClientGravity(
+                    entry.customGravity(), entry.gravity(), entry.noAirDrag()));
+        }
+        clientGravity = Map.copyOf(next);
+    }
+
+    public void removePlayer(UUID playerId) {
+        lastClientSync.remove(playerId);
+        releaseChunkAnchor(playerId);
+        transit.remove(playerId);
+        gravityCache.invalidate(playerId);
+    }
+
+    public void onDimensionChanged(ServerPlayer player) {
+        releaseChunkAnchor(player.getUUID());
+        transit.remove(player.getUUID());
+    }
+
+    public void onServerStopping() {
+        releaseAllChunkAnchors();
+        clearClientSync();
+    }
+
+    public void clearClientSync() {
+        clientGravity = Map.of();
+        lastClientSync.clear();
+        gravityCache.clear();
+    }
+
+    /** Sends a full non-living gravity snapshot to one player when its contents changed. */
+    public void syncPlayer(ServerPlayer player, boolean force) {
+        if (!NetworkManager.canPlayerReceive(player, GravitySyncPayload.TYPE)) {
+            return;
+        }
+        GravitySyncPayload payload = buildClientSnapshot(player);
+        if (!force && payload.equals(lastClientSync.get(player.getUUID()))) {
+            return;
+        }
+        lastClientSync.put(player.getUUID(), payload);
+        NetworkManager.sendToPlayer(player, payload);
+    }
+
+    public void syncAllPlayers(MinecraftServer server, boolean force) {
+        for (ServerLevel level : server.getAllLevels()) {
+            for (ServerPlayer player : level.players()) {
+                syncPlayer(player, force);
+            }
+        }
+    }
+
+    private GravitySyncPayload buildClientSnapshot(ServerPlayer player) {
+        List<GravitySyncPayload.Entry> entries = new ArrayList<>();
+        if (!(player.level() instanceof ServerLevel level) || !isActive(level)) {
+            return new GravitySyncPayload(entries);
+        }
+        for (Entity entity : level.getAllEntities()) {
+            if (entity instanceof LivingEntity || entity == player
+                    || entity.distanceToSqr(player) > SYNC_RADIUS_SQR) {
+                continue;
+            }
+            Double customGravity = customGravity(entity);
+            boolean noAirDrag = useNoAirDrag(entity);
+            if (customGravity == null && !noAirDrag) {
+                continue;
+            }
+            entries.add(new GravitySyncPayload.Entry(entity.getUUID(), customGravity != null,
+                    customGravity == null ? 0.0 : customGravity, noAirDrag));
+        }
+        entries.sort(Comparator.comparing(GravitySyncPayload.Entry::entityId));
+        return new GravitySyncPayload(entries);
+    }
+
+    public double adjustFallDistance(Entity entity, double fallDistance) {
+        if (!(entity.level() instanceof ServerLevel)
+                || !isActive(entity.level())) {
+            return fallDistance;
+        }
+        GravityState state = getEffectiveState(entity);
+        if (resolveFallDamageMode(state, GravityConfig.get())
+                != GravityOptions.FallDamageMode.CALIBRATED) {
+            return fallDistance;
+        }
+        return GravityPhysics.calibratedFallDistance(fallDistance, state.factor());
+    }
+
+    // ------------------------------------------------------------------
+    // Entity attributes
+    // ------------------------------------------------------------------
+
+    private void applyEntity(Entity entity) {
+        if (entity instanceof LivingEntity living) {
+            applyAttributes(living);
+        }
+    }
+
+    private void applyAttributes(LivingEntity entity) {
+        if (!(entity.level() instanceof ServerLevel) || !isActive(entity.level())) {
+            removeModifier(entity, Attributes.GRAVITY, GRAVITY_MODIFIER);
+            removeModifier(entity, Attributes.AIR_DRAG_MODIFIER, AIR_DRAG_MODIFIER);
+            removeModifier(entity, Attributes.JUMP_STRENGTH, JUMP_MODIFIER);
+            return;
+        }
+        GravityConfig.Settings settings = GravityConfig.get();
+        GravityState state = getEffectiveState(entity);
+        double targetGravity = Math.clamp(state.acceleration(), 0.0, 1.0);
+        AttributeInstance gravity = entity.getAttribute(Attributes.GRAVITY);
+        if (gravity != null) {
+            double base = gravity.getBaseValue();
+            if (base > 0.0) {
+                setMultiplier(gravity, GRAVITY_MODIFIER, targetGravity / base - 1.0);
+            }
+        }
+        if (resolveDragMode(state, settings) == GravityOptions.DragMode.OFF) {
+            AttributeInstance airDrag = entity.getAttribute(Attributes.AIR_DRAG_MODIFIER);
+            if (airDrag != null) {
+                setMultiplier(airDrag, AIR_DRAG_MODIFIER, -1.0);
+            }
+        } else {
+            removeModifier(entity, Attributes.AIR_DRAG_MODIFIER, AIR_DRAG_MODIFIER);
+        }
+        if (resolveJumpMode(state, settings) == GravityOptions.JumpMode.CONSTANT_HEIGHT) {
+            AttributeInstance jump = entity.getAttribute(Attributes.JUMP_STRENGTH);
+            if (jump != null) {
+                double scale = targetGravity > 0.0
+                        ? Math.sqrt(targetGravity / GravityPhysics.VANILLA_LIVING_GRAVITY)
+                        : 0.0;
+                setMultiplier(jump, JUMP_MODIFIER, scale - 1.0);
+            }
+        } else {
+            removeModifier(entity, Attributes.JUMP_STRENGTH, JUMP_MODIFIER);
+        }
+    }
+
+    private static void setMultiplier(AttributeInstance instance, Identifier id, double amount) {
+        if (Math.abs(amount) < 1.0E-9) {
+            instance.removeModifier(id);
+        } else {
+            instance.addOrUpdateTransientModifier(new AttributeModifier(
+                    id, amount, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        }
+    }
+
+    static GravityOptions.DragMode resolveDragMode(GravityState state, GravityConfig.Settings settings) {
+        GravityOptions.DragMode override = state.options().dragMode();
+        if (override != null) {
+            return override;
+        }
+        return switch (settings.dragMode()) {
+            case OFF -> GravityOptions.DragMode.OFF;
+            case VANILLA -> GravityOptions.DragMode.VANILLA;
+        };
+    }
+
+    static GravityOptions.JumpMode resolveJumpMode(GravityState state, GravityConfig.Settings settings) {
+        GravityOptions.JumpMode override = state.options().jumpMode();
+        if (override != null) {
+            return override;
+        }
+        return switch (settings.jumpMode()) {
+            case REALISTIC -> GravityOptions.JumpMode.REALISTIC;
+            case CONSTANT_HEIGHT -> GravityOptions.JumpMode.CONSTANT_HEIGHT;
+        };
+    }
+
+    static GravityOptions.FallDamageMode resolveFallDamageMode(GravityState state,
+                                                                GravityConfig.Settings settings) {
+        GravityOptions.FallDamageMode override = state.options().fallDamageMode();
+        if (override != null) {
+            return override;
+        }
+        return switch (settings.fallDamageMode()) {
+            case CALIBRATED -> GravityOptions.FallDamageMode.CALIBRATED;
+            case VANILLA -> GravityOptions.FallDamageMode.VANILLA;
+        };
+    }
+
+    private static void removeModifier(LivingEntity entity,
+                                       net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute,
+                                       Identifier id) {
+        AttributeInstance instance = entity.getAttribute(attribute);
+        if (instance != null) {
+            instance.removeModifier(id);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Chunk-skip transit tracking
+    // ------------------------------------------------------------------
+
+    private void tickTransit(ServerPlayer player) {
+        GravityConfig.Settings settings = GravityConfig.get();
+        Vec3 position = player.position();
+        ChunkSkipTracker tracker = transit.computeIfAbsent(player.getUUID(),
+                ignored -> new ChunkSkipTracker());
+        boolean canSkip = settings.chunkSkipEnabled() && !player.isSpectator();
+        boolean reloadChunks = tracker.update(
+                new ChunkSkipTracker.Position(position.x, position.y, position.z),
+                player.level().dimension(),
+                canSkip,
+                settings.highSpeedThreshold(),
+                settings.stopSpeedThreshold(),
+                settings.stopTicks());
+        if (reloadChunks && player.level() instanceof ServerLevel level) {
+            level.getChunkSource().move(player);
+            releaseChunkAnchor(player.getUUID());
+        } else if (player.level() instanceof ServerLevel serverLevel) {
+            if (tracker.isSkipping(serverLevel.dimension())) {
+                ensureChunkAnchor(player, serverLevel);
+            } else {
+                releaseChunkAnchor(player.getUUID());
+            }
+        }
+    }
+
+    public boolean shouldSkipChunkMove(ServerPlayer player) {
+        GravityConfig.Settings settings = GravityConfig.get();
+        if (!settings.chunkSkipEnabled() || player.isSpectator()) {
+            return false;
+        }
+        ChunkSkipTracker tracker = transit.get(player.getUUID());
+        if (tracker == null) {
+            return false;
+        }
+        Vec3 position = player.position();
+        boolean skipping = tracker.shouldStartSkipping(
+                new ChunkSkipTracker.Position(position.x, position.y, position.z),
+                player.level().dimension(),
+                settings.highSpeedThreshold());
+        if (skipping && player.level() instanceof ServerLevel level) {
+            ensureChunkAnchor(player, level);
+        }
+        return skipping;
+    }
+
+    /**
+     * Keeps the player's current chunk entity-ticking (and a small local load
+     * bubble around it) while the normal view-distance player tickets stay at
+     * the position where skipping began. Fireworks need a ticking chunk to
+     * apply their elytra boost, and the client needs the current chunk tracked
+     * to receive the firework entity.
+     */
+    private void ensureChunkAnchor(ServerPlayer player, ServerLevel level) {
+        ChunkPos position = player.chunkPosition();
+        ChunkAnchor current = chunkAnchors.get(player.getUUID());
+        if (current != null && current.level() == level && current.pos().equals(position)) {
+            return;
+        }
+        if (current != null) {
+            releaseChunkAnchor(player.getUUID());
+        }
+            level.getChunkSource().addTicketWithRadius(
+                    ChunkAnchorTickets.TICKET, position, CHUNK_ANCHOR_RADIUS);
+        chunkAnchors.put(player.getUUID(), new ChunkAnchor(level, position));
+    }
+
+    private void releaseChunkAnchor(UUID playerId) {
+        ChunkAnchor anchor = chunkAnchors.remove(playerId);
+        if (anchor != null) {
+            anchor.level().getChunkSource().removeTicketWithRadius(
+                    ChunkAnchorTickets.TICKET, anchor.pos(), CHUNK_ANCHOR_RADIUS);
+        }
+    }
+
+    private void releaseAllChunkAnchors() {
+        for (ChunkAnchor anchor : chunkAnchors.values()) {
+            anchor.level().getChunkSource().removeTicketWithRadius(
+                    ChunkAnchorTickets.TICKET, anchor.pos(), CHUNK_ANCHOR_RADIUS);
+        }
+        chunkAnchors.clear();
+    }
+
+    /**
+     * A teleport (including server rollback) must not be mistaken for fast
+     * horizontal movement. Resetting the tracker makes the following chunk
+     * move load the destination normally; the tick check establishes a fresh
+     * baseline there.
+     */
+    public void onTeleportAccepted(ServerPlayer player) {
+        releaseChunkAnchor(player.getUUID());
+        ChunkSkipTracker tracker = transit.get(player.getUUID());
+        if (tracker != null) {
+            tracker.reset();
+        }
+    }
+
+    @Override
+    public void invalidateEffectiveState(Entity entity) {
+        Objects.requireNonNull(entity, "entity");
+        gravityCache.invalidate(entity.getUUID());
+    }
+
+    @Override
+    public void invalidateAllEffectiveStates() {
+        gravityCache.clear();
+    }
+
+    private record ClientGravity(boolean customGravity, double gravity, boolean noAirDrag) {
+    }
+
+    private record ChunkAnchor(ServerLevel level, ChunkPos pos) {
+    }
+
+    /**
+     * Runtime-only ticket type for the local bubble kept around the current
+     * player chunk during chunk skipping. It is non-persistent, so it is never
+     * written into chunk ticket data and does not need a registry entry.
+     * Initialization is delayed until the first server-side use: constructing
+     * a TicketType triggers TicketType's static built-in ticket registration,
+     * which requires the Minecraft bootstrap and must not run when the manager
+     * class is loaded by unit tests.
+     */
+    private static final class ChunkAnchorTickets {
+        private static final TicketType TICKET = new TicketType(
+                TicketType.NO_TIMEOUT,
+                TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION);
+    }
+
+    private record ResolvedGravity(GravityState state, long earliestExpiry) {
+    }
+
+    // ------------------------------------------------------------------
+    // Resolution and storage helpers
+    // ------------------------------------------------------------------
+
+    private ResolvedGravity resolveState(Entity entity, MinecraftServer server, GravityWorldData data) {
+        GravityWorldData.StoredDefault globalDefault = data.getGlobalDefault();
+        GravityState best = globalDefault != null
+                ? globalDefault.toState(PRIORITY_GLOBAL_DEFAULT)
+                : configFallback;
+        long earliestExpiry = 0L;
+        GravityWorldData.StoredDefault dimensionDefault =
+                data.getDimensionDefaults().get(dimensionKey(entity.level()));
+        if (dimensionDefault != null) {
+            best = dimensionDefault.toState(PRIORITY_DIMENSION_DEFAULT);
+        }
+        Map<String, Map<Integer, GravityWorldData.StoredState>> statesByUuid = stateMap(server, data);
+        String key = entity.getUUID().toString();
+        Map<Integer, GravityWorldData.StoredState> states = statesByUuid.get(key);
+        if (states != null) {
+            Iterator<Map.Entry<Integer, GravityWorldData.StoredState>> iterator = states.entrySet().iterator();
+            boolean removed = false;
+                while (iterator.hasNext()) {
+                    Map.Entry<Integer, GravityWorldData.StoredState> entry = iterator.next();
+                    GravityWorldData.StoredState stored = entry.getValue();
+                    if (stored.isExpired(server.getTickCount())) {
+                        iterator.remove();
+                        removed = true;
+                        continue;
+                    }
+                    long expiresAt = stored.expiresAt();
+                    if (expiresAt > 0L && (earliestExpiry == 0L || expiresAt < earliestExpiry)) {
+                        earliestExpiry = expiresAt;
+                    }
+                    if (entry.getKey() > best.priority()) {
+                        best = stored.toState().withPriority(entry.getKey());
+                    }
+            }
+            if (removed) {
+                if (states.isEmpty()) {
+                    statesByUuid.remove(key);
+                }
+                markStatesDirty(server, data);
+            }
+        }
+        // With zero or one provider there is nothing to sort; avoid allocating
+        // a snapshot list on the entity-tick hot path for the common case.
+        List<GravityProvider> snapshot;
+        if (providers.size() <= 1) {
+            snapshot = providers;
+        } else {
+            snapshot = new ArrayList<>(providers);
+            snapshot.sort(Comparator.comparingInt(GravityProvider::priority).reversed());
+        }
+        for (GravityProvider provider : snapshot) {
+            try {
+                int providerPriority = provider.priority();
+                if (providerPriority <= best.priority()) {
+                    continue;
+                }
+                Optional<GravityState> candidate = provider.resolve(entity);
+                if (candidate != null && candidate.isPresent()) {
+                    best = candidate.get().withPriority(providerPriority);
+                }
+            } catch (RuntimeException exception) {
+                GravityPhysicsLib.LOGGER.error("A gravity provider failed for {}", entity, exception);
+            }
+        }
+        return new ResolvedGravity(best, earliestExpiry);
+    }
+
+    private static GravityState fallbackState(GravityConfig.Settings settings) {
+        return new GravityState("default", settings.defaultFactor(), PRIORITY_CONFIG_DEFAULT);
+    }
+
+    private Map<String, Map<Integer, GravityWorldData.StoredState>> stateMap(
+            MinecraftServer server, GravityWorldData data) {
+        return GravityConfig.get().persistentEntityStates()
+                ? data.getEntityStates()
+                : transientStates;
+    }
+
+    private void markStatesDirty(MinecraftServer server, GravityWorldData data) {
+        if (GravityConfig.get().persistentEntityStates()) {
+            data.setDirty();
+        }
+    }
+
+    private GravityWorldData data(MinecraftServer server) {
+        return server.getDataStorage().computeIfAbsent(GravityWorldData.TYPE);
+    }
+
+    private static String dimensionKey(Level level) {
+        return level.dimension().identifier().toString();
+    }
+}

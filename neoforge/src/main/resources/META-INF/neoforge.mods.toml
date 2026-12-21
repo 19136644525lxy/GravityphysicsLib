@@ -1,0 +1,36 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "All Rights Reserved"
+
+[[mods]]
+modId = "gravityphysicslib"
+version = "${version}"
+displayName = "GravityPhysicsLib"
+authors = "yifei"
+description = '''
+Realistic gravity library and API for Minecraft. 现实重力系统库/API。
+'''
+
+[[dependencies.gravityphysicslib]]
+modId = "neoforge"
+type = "required"
+versionRange = "[26.4.0,26.5.0)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.gravityphysicslib]]
+modId = "minecraft"
+type = "required"
+versionRange = "[26.4,26.5)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.gravityphysicslib]]
+modId = "architectury"
+type = "required"
+versionRange = "[23.2.3,24.0.0)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[mixins]]
+config = "gravityphysicslib.mixins.json"

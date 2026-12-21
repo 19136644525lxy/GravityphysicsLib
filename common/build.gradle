@@ -1,0 +1,29 @@
+architectury {
+    common rootProject.enabled_platforms.split(',')
+}
+
+// Architectury Transformer 5.2.91 bundles an ASM that cannot parse LWJGL 3.4.3's
+// Java 27 multi-release entries (META-INF/versions/27, class major 71).
+// Remove the carrier jar from the transformer classpath only; runtime/compile classpaths keep it.
+configurations {
+    architecturyTransformerClasspath {
+        exclude group: 'org.lwjgl', module: 'lwjgl'
+    }
+}
+
+dependencies {
+    // We depend on Fabric Loader here to use the Fabric @Environment annotations,
+    // which get remapped to the correct annotations on each platform.
+    // Do NOT use other classes from Fabric Loader.
+    implementation "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
+
+    // Architectury API. This is optional, and you can comment it out if you don't need it.
+    implementation "dev.architectury:architectury:$rootProject.architectury_api_version"
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+test {
+    useJUnitPlatform()
+}

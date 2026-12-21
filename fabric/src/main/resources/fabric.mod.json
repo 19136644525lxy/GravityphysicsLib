@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "gravityphysicslib",
+  "version": "${version}",
+  "name": "GravityPhysicsLib",
+  "description": "Realistic gravity library and API for Minecraft. 现实重力系统库/API。",
+  "authors": [
+    "yifei"
+  ],
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "github.yifei.gravityphysicslib.fabric.GravityPhysicsLibFabric"
+    ]
+  },
+  "mixins": [
+    "gravityphysicslib.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "architectury": ">=23.2.3 <24.0.0",
+    "fabric-api": "*"
+  }
+}

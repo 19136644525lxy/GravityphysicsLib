@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "package": "github.yifei.gravityphysicslib.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "minVersion": "0.8",
+  "mixins": [
+    "AbstractArrowMixin",
+    "AbstractMinecartMixin",
+    "ChunkMapMixin",
+    "EntityMixin",
+    "ExperienceOrbMixin",
+    "LivingEntityMixin",
+    "LlamaSpitMixin",
+    "ServerGamePacketListenerImplMixin",
+    "ThrowableProjectileMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

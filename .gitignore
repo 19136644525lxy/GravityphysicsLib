@@ -1,0 +1,19 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Local toolchain and research caches
+local-m2/
+.research/
+
+# Run directories and IDE files
+run/
+run-*/
+logs/
+**/logs/
+*.log
+.idea/
+*.iml
+.vscode/
+*.class
