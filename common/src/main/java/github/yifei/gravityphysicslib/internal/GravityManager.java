@@ -1291,6 +1291,15 @@ public final class GravityManager implements GravityService {
      * sync radius, or non-living entities).
      */
     public ZeroGravityTumble.Angles clientPostureAngles(Entity entity) {
+        return clientPostureAngles(entity,
+                entity instanceof Player player ? player.getXRot() : 0.0F);
+    }
+
+    /**
+     * Variant used by the renderer so player body pitch follows the
+     * interpolated view pitch of the current frame.
+     */
+    public ZeroGravityTumble.Angles clientPostureAngles(Entity entity, float lookPitch) {
         if (entity == null) {
             return null;
         }
@@ -1312,6 +1321,10 @@ public final class GravityManager implements GravityService {
                         state, (float) elapsedTicks,
                         ZeroGravitySpin.MAX_RATE_DEGREES_PER_TICK);
         float targetPitch = predicted.pitch();
+        if (entity instanceof Player) {
+            targetPitch = ZeroGravitySpin.playerTargetPitch(
+                    lookPitch, predicted.pitch());
+        }
         float targetRoll = predicted.roll();
         float targetYaw = predicted.yaw();
         UUID uuid = entity.getUUID();

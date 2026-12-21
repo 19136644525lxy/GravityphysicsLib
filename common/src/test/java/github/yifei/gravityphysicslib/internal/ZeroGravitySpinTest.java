@@ -130,6 +130,22 @@ class ZeroGravitySpinTest {
         assertEquals(start, ZeroGravitySpin.extrapolatePlayer(start, -1.0F));
     }
 
+    @Test
+    void playerTargetPitchFollowsViewAndStaysClamped() {
+        assertEquals(15.0F,
+                ZeroGravitySpin.playerTargetPitch(15.0F, 0.0F), 0.001F);
+        assertEquals(-30.0F,
+                ZeroGravitySpin.playerTargetPitch(-45.0F, 0.0F), 0.001F);
+        assertEquals(ZeroGravitySpin.PLAYER_MAX_PITCH_DEGREES,
+                ZeroGravitySpin.playerTargetPitch(80.0F, 8.0F), 0.001F);
+        assertEquals(-ZeroGravitySpin.PLAYER_MAX_PITCH_DEGREES,
+                ZeroGravitySpin.playerTargetPitch(-80.0F, -8.0F), 0.001F);
+        assertEquals(-4.0F,
+                ZeroGravitySpin.playerTargetPitch(10.0F, -14.0F), 0.001F);
+        assertEquals(0.0F,
+                ZeroGravitySpin.playerTargetPitch(Float.NaN, 0.0F), 0.001F);
+    }
+
     private static void assertFinite(ZeroGravitySpin.State state) {
         assertTrue(Float.isFinite(state.pitch()));
         assertTrue(Float.isFinite(state.yaw()));

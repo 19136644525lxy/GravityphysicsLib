@@ -69,6 +69,18 @@ public final class ZeroGravitySpin {
     }
 
     /**
+     * Target body pitch for a player: the third-person body leans with the
+     * view pitch (positive looks down) while retaining the small input-driven
+     * lean. Bounded so the model never lies fully horizontal.
+     */
+    public static float playerTargetPitch(float lookPitch, float inputPitch) {
+        double look = finiteOr(lookPitch, 0.0F);
+        double input = finiteOr(inputPitch, 0.0F);
+        return (float) clamp(look + input,
+                -PLAYER_MAX_PITCH_DEGREES, PLAYER_MAX_PITCH_DEGREES);
+    }
+
+    /**
      * Advances one tick. Accelerations are in degrees per tick squared. Pitch
      * softly bounces off its limits, while yaw and roll wrap continuously.
      */
