@@ -18,7 +18,8 @@
   "client": [
     "CameraMixin",
     "LivingEntityRendererMixin",
-    "LivingEntityRenderStateMixin"
+    "LivingEntityRenderStateMixin",
+    "PlayerModelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

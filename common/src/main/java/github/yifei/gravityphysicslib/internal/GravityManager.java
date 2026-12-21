@@ -54,6 +54,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -101,6 +102,7 @@ public final class GravityManager implements GravityService {
     private MinecraftServer cachedDataServer;
     private GravityWorldData cachedWorldData;
     private volatile Map<UUID, ClientGravity> clientGravity = Map.of();
+    private final Map<UUID, RenderPosture> renderPostures = new ConcurrentHashMap<>();
     private volatile double clientTerminalVelocity;
     private volatile GravityState configFallback = fallbackState(GravityConfig.get());
     private int scanTimer;
@@ -1157,13 +1159,17 @@ public final class GravityManager implements GravityService {
         ZeroGravitySpin.State previous = mobPostures.get(uuid);
         ZeroGravitySpin.State state = previous != null
                 ? previous
-                : ZeroGravitySpin.seeded(uuid.getMostSignificantBits(),
+                : ZeroGravitySpin.seededPlayer(uuid.getMostSignificantBits(),
                         uuid.getLeastSignificantBits());
-        double pitchAccel = ((player.isJumping() ? 1.0 : 0.0)
-                - (player.isShiftKeyDown() ? 1.0 : 0.0)) * 0.025;
-        double rollAccel = -player.xxa * 0.035;
-        mobPostures.put(uuid, ZeroGravitySpin.step(state, pitchAccel, 0.0, rollAccel,
-                ZeroGravitySpin.DEFAULT_DAMPING, ZeroGravitySpin.MAX_RATE_DEGREES_PER_TICK));
+        double inputPitch = ((player.isJumping() ? 1.0 : 0.0)
+                - (player.isShiftKeyDown() ? 1.0 : 0.0)) * 0.05;
+        double inputRoll = -player.xxa * 0.06;
+        double phase = (uuid.getLeastSignificantBits() & 0xFFFFL) * 0.0001;
+        double tick = player.tickCount;
+        double ambientPitch = Math.sin(tick * 0.031 + phase) * 0.006;
+        double ambientRoll = Math.cos(tick * 0.027 + phase * 1.7) * 0.010;
+        mobPostures.put(uuid, ZeroGravitySpin.stepPlayer(
+                state, inputPitch + ambientPitch, inputRoll + ambientRoll));
     }
 
     private static boolean isValidPursuitTarget(Mob mob, LivingEntity target) {
@@ -1250,6 +1256,9 @@ public final class GravityManager implements GravityService {
                     entry.postureRollRate(), syncedAtNanos));
         }
         clientGravity = Map.copyOf(next);
+        if (!renderPostures.isEmpty()) {
+            renderPostures.keySet().retainAll(next.keySet());
+        }
     }
 
     public boolean hasClientPosture(Entity entity) {
@@ -1297,10 +1306,37 @@ public final class GravityManager implements GravityService {
                 gravity.postureRollRate() == null ? 0.0F : gravity.postureRollRate());
         double elapsedTicks = Math.max(0.0,
                 (System.nanoTime() - gravity.syncedAtNanos()) / 50_000_000.0);
-        ZeroGravitySpin.State predicted = ZeroGravitySpin.extrapolate(
-                state, (float) elapsedTicks, ZeroGravitySpin.MAX_RATE_DEGREES_PER_TICK);
-        return new ZeroGravityTumble.Angles(
-                predicted.pitch(), predicted.roll(), predicted.yaw());
+        ZeroGravitySpin.State predicted = entity instanceof Player
+                ? ZeroGravitySpin.extrapolatePlayer(state, (float) elapsedTicks)
+                : ZeroGravitySpin.extrapolate(
+                        state, (float) elapsedTicks,
+                        ZeroGravitySpin.MAX_RATE_DEGREES_PER_TICK);
+        float targetPitch = predicted.pitch();
+        float targetRoll = predicted.roll();
+        float targetYaw = predicted.yaw();
+        UUID uuid = entity.getUUID();
+        long now = System.nanoTime();
+        RenderPosture previous = renderPostures.get(uuid);
+        float pitch = targetPitch;
+        float roll = targetRoll;
+        float yaw = targetYaw;
+        if (previous != null) {
+            double elapsedSeconds = Math.max(0.0,
+                    Math.min(0.25, (now - previous.updatedAtNanos()) / 1_000_000_000.0));
+            float alpha = (float) (1.0 - Math.exp(-elapsedSeconds * 18.0));
+            pitch = previous.pitch()
+                    + shortestAngleDelta(targetPitch - previous.pitch()) * alpha;
+            roll = previous.roll()
+                    + shortestAngleDelta(targetRoll - previous.roll()) * alpha;
+            yaw = previous.yaw()
+                    + shortestAngleDelta(targetYaw - previous.yaw()) * alpha;
+        }
+        renderPostures.put(uuid, new RenderPosture(pitch, roll, yaw, now));
+        return new ZeroGravityTumble.Angles(pitch, roll, yaw);
+    }
+
+    private static float shortestAngleDelta(float delta) {
+        return ZeroGravityTumble.wrapDegrees(delta);
     }
 
     public void removePlayer(UUID playerId) {
@@ -1332,6 +1368,7 @@ public final class GravityManager implements GravityService {
         clientGravity = Map.of();
         clientTerminalVelocity = 0.0;
         lastClientSync.clear();
+        renderPostures.clear();
         gravityCache.clear();
     }
 
@@ -1646,6 +1683,9 @@ public final class GravityManager implements GravityService {
                                  Float postureYaw, Float posturePitch, Float postureRoll,
                                  Float postureYawRate, Float posturePitchRate,
                                  Float postureRollRate, long syncedAtNanos) {
+    }
+
+    private record RenderPosture(float pitch, float roll, float yaw, long updatedAtNanos) {
     }
 
     private record PathPlan(Entity owner, UUID targetId, int expiresAtTick,

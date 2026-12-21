@@ -68,9 +68,9 @@ public abstract class LivingEntityRendererMixin {
         }
         float halfHeight = state.boundingBoxHeight * 0.5F;
         poseStack.translate(0.0F, halfHeight, 0.0F);
+        poseStack.rotateDegrees(Axis.YP, tumble.gravityphysicslib$tumbleYaw());
         poseStack.rotateDegrees(Axis.XP, tumble.gravityphysicslib$tumblePitch());
         poseStack.rotateDegrees(Axis.ZP, tumble.gravityphysicslib$tumbleRoll());
-        poseStack.rotateDegrees(Axis.YP, tumble.gravityphysicslib$tumbleYaw());
         poseStack.translate(0.0F, -halfHeight, 0.0F);
     }
 }

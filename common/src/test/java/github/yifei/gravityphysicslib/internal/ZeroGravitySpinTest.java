@@ -66,6 +66,70 @@ class ZeroGravitySpinTest {
                 capped.pitchRate(), 0.001);
     }
 
+    @Test
+    void playerSeedStartsMostlyUprightAndIsDeterministic() {
+        UUID uuid = UUID.fromString("5dfd2f3e-9f0b-4c1a-8d37-0b5b6d8f2e11");
+        ZeroGravitySpin.State first = ZeroGravitySpin.seededPlayer(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
+        ZeroGravitySpin.State second = ZeroGravitySpin.seededPlayer(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
+
+        assertEquals(first, second);
+        assertEquals(0.0F, first.yaw(), 0.0F);
+        assertEquals(0.0F, first.yawRate(), 0.0F);
+        assertTrue(Math.abs(first.pitch()) <= 6.0F);
+        assertTrue(Math.abs(first.roll()) <= 18.0F);
+        assertTrue(Math.abs(first.rollRate()) >= 0.3F);
+        assertTrue(Math.abs(first.rollRate()) <= 0.9F);
+        assertFinite(first);
+    }
+
+    @Test
+    void playerTorqueIsBoundedAndRightsItself() {
+        UUID uuid = UUID.fromString("5dfd2f3e-9f0b-4c1a-8d37-0b5b6d8f2e11");
+        ZeroGravitySpin.State state = ZeroGravitySpin.seededPlayer(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
+        for (int tick = 0; tick < 80; tick++) {
+            state = ZeroGravitySpin.stepPlayer(state, 0.0, 0.12);
+        }
+        assertFinite(state);
+        assertTrue(Math.abs(state.pitch()) <= ZeroGravitySpin.PLAYER_MAX_PITCH_DEGREES);
+        assertTrue(Math.abs(state.roll()) <= ZeroGravitySpin.PLAYER_MAX_ROLL_DEGREES);
+        assertTrue(Math.abs(state.pitchRate())
+                <= ZeroGravitySpin.PLAYER_MAX_RATE_DEGREES_PER_TICK);
+        assertTrue(Math.abs(state.rollRate())
+                <= ZeroGravitySpin.PLAYER_MAX_RATE_DEGREES_PER_TICK);
+
+        for (int tick = 0; tick < 800; tick++) {
+            state = ZeroGravitySpin.stepPlayer(state, 0.0, 0.0);
+        }
+        assertFinite(state);
+        assertTrue(Math.abs(state.pitch()) < 1.5F);
+        assertTrue(Math.abs(state.roll()) < 1.5F);
+    }
+
+    @Test
+    void playerExtrapolationMatchesRepeatedIdleSteps() {
+        UUID uuid = UUID.fromString("5dfd2f3e-9f0b-4c1a-8d37-0b5b6d8f2e11");
+        ZeroGravitySpin.State start = ZeroGravitySpin.seededPlayer(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
+        ZeroGravitySpin.State expected = start;
+        for (int tick = 0; tick < 4; tick++) {
+            expected = ZeroGravitySpin.stepPlayer(expected, 0.0, 0.0);
+        }
+        ZeroGravitySpin.State extrapolated = ZeroGravitySpin.extrapolatePlayer(start, 4.0F);
+        assertEquals(expected.pitch(), extrapolated.pitch(), 0.001F);
+        assertEquals(expected.roll(), extrapolated.roll(), 0.001F);
+        assertEquals(expected.yaw(), extrapolated.yaw(), 0.001F);
+        assertEquals(expected.pitchRate(), extrapolated.pitchRate(), 0.001F);
+        assertEquals(expected.rollRate(), extrapolated.rollRate(), 0.001F);
+
+        assertFinite(ZeroGravitySpin.extrapolatePlayer(start, 0.5F));
+        assertFinite(ZeroGravitySpin.extrapolatePlayer(start, 1000.0F));
+        assertEquals(start, ZeroGravitySpin.extrapolatePlayer(start, Float.NaN));
+        assertEquals(start, ZeroGravitySpin.extrapolatePlayer(start, -1.0F));
+    }
+
     private static void assertFinite(ZeroGravitySpin.State state) {
         assertTrue(Float.isFinite(state.pitch()));
         assertTrue(Float.isFinite(state.yaw()));
