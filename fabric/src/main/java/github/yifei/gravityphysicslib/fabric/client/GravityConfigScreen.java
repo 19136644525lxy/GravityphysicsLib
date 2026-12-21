@@ -17,6 +17,15 @@ import java.util.Locale;
 public final class GravityConfigScreen extends Screen {
     private final Screen parent;
     private final GravityConfig.Data data;
+    private int cameraRollWarningY;
+
+    private int contentX() {
+        return Math.max(10, this.width / 2 - 130);
+    }
+
+    private int contentWidth() {
+        return Math.min(260, this.width - 20);
+    }
 
     public GravityConfigScreen(Screen parent) {
         super(Component.translatable("gravityphysicslib.config.title"));
@@ -26,8 +35,8 @@ public final class GravityConfigScreen extends Screen {
 
     @Override
     protected void init() {
-        int x = Math.max(10, this.width / 2 - 130);
-        int width = Math.min(260, this.width - 20);
+        int x = contentX();
+        int width = contentWidth();
         int y = 26;
         int rowHeight = 22;
 
@@ -47,6 +56,13 @@ public final class GravityConfigScreen extends Screen {
                 .onValueChange((checkbox, selected) -> this.data.zeroGravityCameraRoll = selected)
                 .build());
         y += rowHeight;
+        Component cameraRollWarning = Component.translatable(
+                "gravityphysicslib.config.camera_roll_warning");
+        int warningLines = Math.max(1,
+                this.font.split(cameraRollWarning, width - 4).size());
+        int warningHeight = warningLines * 9;
+        this.cameraRollWarningY = y + 1;
+        y += warningHeight + 4;
         this.addRenderableWidget(Checkbox.builder(
                         Component.translatable("gravityphysicslib.config.mob_wander"), this.font)
                 .pos(x, y)
@@ -107,6 +123,12 @@ public final class GravityConfigScreen extends Screen {
         graphics.centeredText(this.font,
                 Component.translatable("gravityphysicslib.config.hint"),
                 this.width / 2, this.height - 42, 0xFFA0A0A0);
+        if (this.cameraRollWarningY > 0) {
+            graphics.textWithWordWrap(this.font,
+                    Component.translatable("gravityphysicslib.config.camera_roll_warning"),
+                    contentX() + 2, this.cameraRollWarningY, contentWidth() - 4,
+                    0xFFFF5555);
+        }
     }
 
     private void save() {

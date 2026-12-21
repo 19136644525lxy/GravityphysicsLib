@@ -57,6 +57,7 @@
   "gravityphysicslib.config.title": "GravityPhysicsLib Settings",
   "gravityphysicslib.config.tumbling": "Zero-gravity tumbling",
   "gravityphysicslib.config.camera_roll": "First-person camera roll",
+  "gravityphysicslib.config.camera_roll_warning": "May cause motion sickness; enable with caution if you are prone to dizziness.",
   "gravityphysicslib.config.mob_wander": "Zero-gravity mob drifting",
   "gravityphysicslib.config.mob_aggro": "Hostile mobs seek targets",
   "gravityphysicslib.config.mob_pathfinding": "3D pathfinding",
