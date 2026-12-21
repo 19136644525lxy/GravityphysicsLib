@@ -38,11 +38,21 @@ public abstract class CameraMixin {
                 || !GravityManager.INSTANCE.isZeroGravity(player)) {
             return;
         }
-        UUID uuid = player.getUUID();
-        float age = player.tickCount
-                + deltaTracker.getGameTimeDeltaPartialTick(true);
-        float roll = ZeroGravityTumble.cameraRoll(
-                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), age);
+        float roll;
+        ZeroGravityTumble.Angles posture = GravityManager.INSTANCE
+                .clientPostureAngles(player, player.getXRot());
+        if (posture != null) {
+            // Use the same extrapolated, frame-smoothed posture roll the
+            // third-person player model renders with, so the camera and model
+            // stay locked together instead of rolling independently.
+            roll = posture.roll();
+        } else {
+            UUID uuid = player.getUUID();
+            float age = player.tickCount
+                    + deltaTracker.getGameTimeDeltaPartialTick(true);
+            roll = ZeroGravityTumble.cameraRoll(
+                    uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), age);
+        }
         if (!Float.isFinite(roll) || roll == 0.0F) {
             return;
         }
