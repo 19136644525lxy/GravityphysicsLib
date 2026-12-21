@@ -12,9 +12,11 @@
     "LivingEntityMixin",
     "LlamaSpitMixin",
     "ServerGamePacketListenerImplMixin",
-    "ThrowableProjectileMixin"
+    "ThrowableProjectileMixin",
+    "ZeroGravityMobTravelMixin"
   ],
   "client": [
+    "CameraMixin",
     "LivingEntityRendererMixin",
     "LivingEntityRenderStateMixin"
   ],

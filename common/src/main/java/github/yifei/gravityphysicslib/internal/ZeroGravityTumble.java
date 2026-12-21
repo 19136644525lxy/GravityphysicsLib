@@ -43,6 +43,20 @@ public final class ZeroGravityTumble {
         return new Angles(pitch, roll, yaw);
     }
 
+    /**
+     * Smooth continuous roll for the local player's camera in zero gravity.
+     * Uses a gentler speed range than mob body tumbling so the view turns
+     * without making aiming unnecessarily difficult.
+     */
+    public static float cameraRoll(long mostSigBits, long leastSigBits, float ageInTicks) {
+        if (!Float.isFinite(ageInTicks)) {
+            return 0.0F;
+        }
+        long seed = mostSigBits ^ Long.rotateLeft(leastSigBits, 23);
+        double speed = lerp(0.35F, 1.1F, random(seed, 11L));
+        return wrapDegrees((float) (random(seed, 12L) * 360.0 + ageInTicks * speed));
+    }
+
     private static double random(long seed, long salt) {
         return ZeroGravityMobWander.pseudoRandom(seed ^ (salt * 0x9E3779B97F4A7C15L));
     }

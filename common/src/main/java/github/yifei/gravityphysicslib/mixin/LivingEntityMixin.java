@@ -2,6 +2,7 @@ package github.yifei.gravityphysicslib.mixin;
 
 import github.yifei.gravityphysicslib.internal.GravityManager;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,14 +21,18 @@ public abstract class LivingEntityMixin {
     @Inject(method = "travel", at = @At("HEAD"), cancellable = true)
     private void gravityphysicslib$zeroGravityFlight(Vec3 input, CallbackInfo ci) {
         LivingEntity self = (LivingEntity) (Object) this;
-        if (GravityManager.INSTANCE.applyZeroGravityFlight(self, input)) {
+        if (self instanceof Mob mob) {
+            if (GravityManager.INSTANCE.shouldSuppressZeroGravityMobTravel(mob)) {
+                ci.cancel();
+            }
+        } else if (GravityManager.INSTANCE.applyZeroGravityFlight(self, input)) {
             ci.cancel();
         }
     }
 
     @Inject(method = "aiStep", at = @At("TAIL"))
-    private void gravityphysicslib$zeroGravityMobDrift(CallbackInfo ci) {
+    private void gravityphysicslib$zeroGravityMobControl(CallbackInfo ci) {
         LivingEntity self = (LivingEntity) (Object) this;
-        GravityManager.INSTANCE.applyZeroGravityMobDrift(self);
+        GravityManager.INSTANCE.applyZeroGravityMobControl(self);
     }
 }

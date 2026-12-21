@@ -58,4 +58,24 @@ class ZeroGravityTumbleTest {
         assertEquals(90.0F, ZeroGravityTumble.wrapDegrees(-270.0F));
         assertEquals(179.0F, ZeroGravityTumble.wrapDegrees(179.0F));
     }
+
+    @Test
+    void cameraRollIsDeterministicBoundedAndContinuous() {
+        UUID uuid = UUID.fromString("2e9b1d44-52c6-4f4e-a7d1-68a4f0c15b3a");
+        float first = ZeroGravityTumble.cameraRoll(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), 10.0F);
+        float second = ZeroGravityTumble.cameraRoll(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), 10.0F);
+        float later = ZeroGravityTumble.cameraRoll(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), 10.5F);
+        assertEquals(first, second);
+        assertTrue(Float.isFinite(first));
+        assertTrue(first >= -180.0F && first < 180.0F);
+        assertTrue(later != first);
+        assertEquals(0.0F, ZeroGravityTumble.cameraRoll(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), Float.NaN));
+        assertEquals(0.0F, ZeroGravityTumble.cameraRoll(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(),
+                Float.POSITIVE_INFINITY));
+    }
 }

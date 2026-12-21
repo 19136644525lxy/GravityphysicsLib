@@ -21,14 +21,22 @@ public record GravitySyncPayload(List<Entry> entries,
     private static final int MAX_ENTRIES = 200_000;
 
     public record Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
-                        Double terminalVelocity, boolean zeroGravity) {
+                        Double terminalVelocity, boolean zeroGravity,
+                        Float postureYaw, Float posturePitch, Float postureRoll) {
+        public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
+                     Double terminalVelocity, boolean zeroGravity) {
+            this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, zeroGravity,
+                    null, null, null);
+        }
+
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
                      Double terminalVelocity) {
-            this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, false);
+            this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, false,
+                    null, null, null);
         }
 
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag) {
-            this(entityId, customGravity, gravity, noAirDrag, null, false);
+            this(entityId, customGravity, gravity, noAirDrag, null, false, null, null, null);
         }
 
         public Entry {
@@ -37,6 +45,13 @@ public record GravitySyncPayload(List<Entry> entries,
                     || terminalVelocity > GravityPhysics.MAX_TERMINAL_VELOCITY)) {
                 throw new IllegalArgumentException(
                         "Invalid terminal velocity: " + terminalVelocity);
+            }
+            boolean hasAnyPosture = postureYaw != null || posturePitch != null || postureRoll != null;
+            boolean hasAllPosture = postureYaw != null && posturePitch != null && postureRoll != null;
+            if (hasAnyPosture && (!hasAllPosture
+                    || !Float.isFinite(postureYaw) || !Float.isFinite(posturePitch)
+                    || !Float.isFinite(postureRoll))) {
+                throw new IllegalArgumentException("Invalid synced mob posture");
             }
         }
     }
@@ -87,6 +102,13 @@ public record GravitySyncPayload(List<Entry> entries,
                 buffer.writeDouble(entry.terminalVelocity());
             }
             buffer.writeBoolean(entry.zeroGravity());
+            boolean hasPosture = entry.postureYaw() != null;
+            buffer.writeBoolean(hasPosture);
+            if (hasPosture) {
+                buffer.writeFloat(entry.postureYaw());
+                buffer.writeFloat(entry.posturePitch());
+                buffer.writeFloat(entry.postureRoll());
+            }
         }
     }
 
@@ -107,8 +129,16 @@ public record GravitySyncPayload(List<Entry> entries,
             boolean noAirDrag = buffer.readBoolean();
             Double terminalVelocity = buffer.readBoolean() ? buffer.readDouble() : null;
             boolean zeroGravity = buffer.readBoolean();
+            Float postureYaw = null;
+            Float posturePitch = null;
+            Float postureRoll = null;
+            if (buffer.readBoolean()) {
+                postureYaw = buffer.readFloat();
+                posturePitch = buffer.readFloat();
+                postureRoll = buffer.readFloat();
+            }
             entries.add(new Entry(entityId, customGravity, gravity, noAirDrag,
-                    terminalVelocity, zeroGravity));
+                    terminalVelocity, zeroGravity, postureYaw, posturePitch, postureRoll));
         }
         return new GravitySyncPayload(entries, defaultTerminalVelocity);
     }

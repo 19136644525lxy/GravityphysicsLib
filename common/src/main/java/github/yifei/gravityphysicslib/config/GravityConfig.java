@@ -40,8 +40,36 @@ public final class GravityConfig {
             double terminalVelocity,
             double zeroGravityThrust,
             boolean zeroGravityMobWander,
-            boolean zeroGravityTumbling
+            boolean zeroGravityTumbling,
+            boolean zeroGravityCameraRoll,
+            boolean zeroGravityMobAggro,
+            double zeroGravityMobAggroRange,
+            boolean zeroGravityMobPathfinding
     ) {
+        /** Backwards-compatible constructor without the planning/aggro/camera options. */
+        public Settings(boolean autoActivateForDependents,
+                        double defaultFactor,
+                        DragMode dragMode,
+                        JumpMode jumpMode,
+                        FallDamageMode fallDamageMode,
+                        boolean chunkSkipEnabled,
+                        double highSpeedThreshold,
+                        double stopSpeedThreshold,
+                        int stopTicks,
+                        boolean persistentEntityStates,
+                        int cacheTtlTicks,
+                        double zeroGravityLift,
+                        double terminalVelocity,
+                        double zeroGravityThrust,
+                        boolean zeroGravityMobWander,
+                        boolean zeroGravityTumbling) {
+            this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
+                    chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
+                    persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
+                    zeroGravityThrust, zeroGravityMobWander, zeroGravityTumbling,
+                    true, true, 24.0, true);
+        }
+
         /** Backwards-compatible constructor used by older callers and tests. */
         public Settings(boolean autoActivateForDependents,
                         double defaultFactor,
@@ -61,7 +89,8 @@ public final class GravityConfig {
             this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
-                    zeroGravityThrust, zeroGravityMobWander, true);
+                    zeroGravityThrust, zeroGravityMobWander, true,
+                    true, true, 24.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -82,7 +111,8 @@ public final class GravityConfig {
             this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
-                    zeroGravityThrust, true, true);
+                    zeroGravityThrust, true, true,
+                    true, true, 24.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -100,7 +130,8 @@ public final class GravityConfig {
                         double zeroGravityLift) {
             this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
-                    persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05, true, true);
+                    persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05, true, true,
+                    true, true, 24.0, true);
         }
     }
 
@@ -130,6 +161,10 @@ public final class GravityConfig {
         public double zeroGravityThrust = 0.05;
         public boolean zeroGravityMobWander = true;
         public boolean zeroGravityTumbling = true;
+        public boolean zeroGravityCameraRoll = true;
+        public boolean zeroGravityMobAggro = true;
+        public double zeroGravityMobAggroRange = 24.0;
+        public boolean zeroGravityMobPathfinding = true;
         public Map<String, PresetData> presets = new LinkedHashMap<>();
     }
 
@@ -186,6 +221,7 @@ public final class GravityConfig {
         double terminal = finiteOr(data.terminalVelocity, 0.0, 0.0,
                 GravityPhysics.MAX_TERMINAL_VELOCITY);
         double thrust = finiteOr(data.zeroGravityThrust, 0.05, 0.0, 1.0);
+        double aggroRange = finiteOr(data.zeroGravityMobAggroRange, 24.0, 4.0, 64.0);
         return new Settings(
                 data.autoActivateForDependents,
                 factor,
@@ -202,7 +238,11 @@ public final class GravityConfig {
                 terminal,
                 thrust,
                 data.zeroGravityMobWander,
-                data.zeroGravityTumbling
+                data.zeroGravityTumbling,
+                data.zeroGravityCameraRoll,
+                data.zeroGravityMobAggro,
+                aggroRange,
+                data.zeroGravityMobPathfinding
         );
     }
 

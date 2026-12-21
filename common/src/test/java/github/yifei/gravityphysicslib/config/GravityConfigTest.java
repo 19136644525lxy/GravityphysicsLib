@@ -48,6 +48,10 @@ class GravityConfigTest {
         assertEquals(0.05, settings.zeroGravityThrust());
         assertTrue(settings.zeroGravityMobWander());
         assertTrue(settings.zeroGravityTumbling());
+        assertTrue(settings.zeroGravityCameraRoll());
+        assertTrue(settings.zeroGravityMobAggro());
+        assertEquals(24.0, settings.zeroGravityMobAggroRange());
+        assertTrue(settings.zeroGravityMobPathfinding());
     }
 
     @Test
@@ -68,7 +72,11 @@ class GravityConfigTest {
                   "terminalVelocity": 9999.0,
                   "zeroGravityThrust": 2.0,
                   "zeroGravityMobWander": false,
-                  "zeroGravityTumbling": false
+                  "zeroGravityTumbling": false,
+                  "zeroGravityCameraRoll": false,
+                  "zeroGravityMobAggro": false,
+                  "zeroGravityMobAggroRange": 999.0,
+                  "zeroGravityMobPathfinding": false
                 }
                 """);
 
@@ -88,6 +96,10 @@ class GravityConfigTest {
         assertEquals(1.0, settings.zeroGravityThrust());
         assertEquals(false, settings.zeroGravityMobWander());
         assertEquals(false, settings.zeroGravityTumbling());
+        assertEquals(false, settings.zeroGravityCameraRoll());
+        assertEquals(false, settings.zeroGravityMobAggro());
+        assertEquals(64.0, settings.zeroGravityMobAggroRange());
+        assertEquals(false, settings.zeroGravityMobPathfinding());
     }
 
     @Test

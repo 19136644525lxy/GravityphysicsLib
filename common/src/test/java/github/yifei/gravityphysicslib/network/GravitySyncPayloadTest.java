@@ -51,6 +51,34 @@ class GravitySyncPayloadTest {
     }
 
     @Test
+    void roundTripsSyncedPostureAndRejectsPartialPosture() {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            GravitySyncPayload.Entry entry = new GravitySyncPayload.Entry(
+                    UUID.fromString("00000000-0000-0000-0000-000000000003"),
+                    false, 0.0, true, null, true, 12.5F, -30.0F, 45.25F);
+            GravitySyncPayload payload = new GravitySyncPayload(List.of(entry));
+            GravitySyncPayload.CODEC.encode(buffer, payload);
+
+            GravitySyncPayload decoded = GravitySyncPayload.CODEC.decode(buffer);
+
+            assertEquals(payload, decoded);
+            assertEquals(12.5F, decoded.entries().getFirst().postureYaw());
+            assertEquals(-30.0F, decoded.entries().getFirst().posturePitch());
+            assertEquals(45.25F, decoded.entries().getFirst().postureRoll());
+        } finally {
+            buffer.release();
+        }
+
+        assertThrows(IllegalArgumentException.class, () -> new GravitySyncPayload.Entry(
+                UUID.randomUUID(), false, 0.0, false, null, true,
+                10.0F, null, 20.0F));
+        assertThrows(IllegalArgumentException.class, () -> new GravitySyncPayload.Entry(
+                UUID.randomUUID(), false, 0.0, false, null, true,
+                Float.NaN, 0.0F, 0.0F));
+    }
+
+    @Test
     void rejectsInvalidEntryCountsAndGravityValues() {
         FriendlyByteBuf countBuffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
@@ -80,6 +108,7 @@ class GravitySyncPayloadTest {
             terminalBuffer.writeBoolean(false);
             terminalBuffer.writeBoolean(true);
             terminalBuffer.writeDouble(-1.0);
+            terminalBuffer.writeBoolean(false);
             terminalBuffer.writeBoolean(false);
             assertThrows(IllegalArgumentException.class,
                     () -> GravitySyncPayload.CODEC.decode(terminalBuffer));

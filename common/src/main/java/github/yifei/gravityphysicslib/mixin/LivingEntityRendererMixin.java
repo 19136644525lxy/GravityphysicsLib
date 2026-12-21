@@ -48,6 +48,11 @@ public abstract class LivingEntityRendererMixin {
         UUID uuid = entity.getUUID();
         ZeroGravityTumble.Angles angles = ZeroGravityTumble.angles(
                 uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), state.ageInTicks);
+        if (GravityManager.INSTANCE.hasClientPosture(entity)) {
+            angles = new ZeroGravityTumble.Angles(
+                    GravityManager.INSTANCE.clientPosturePitch(entity),
+                    angles.roll(), angles.yaw());
+        }
         tumble.gravityphysicslib$setTumbleAngles(angles.pitch(), angles.roll(), angles.yaw());
     }
 

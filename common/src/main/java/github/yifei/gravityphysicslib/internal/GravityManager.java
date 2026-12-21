@@ -20,10 +20,13 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -34,6 +37,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -65,6 +69,11 @@ public final class GravityManager implements GravityService {
     private static final int STEERING_CACHE_TICKS = 4;
     private static final int STEERING_BLOCKED_CACHE_TICKS = 2;
     private static final double STEERING_CACHE_DOT = 0.95;
+    private static final int PATH_RECOMPUTE_TICKS = 10;
+    private static final int PATH_MAX_NODES = 256;
+    private static final int PATH_MAX_DISTANCE = 48;
+    private static final int MAX_PATHS_PER_TICK = 8;
+    private static final int AGGRO_THROTTLE_TICKS = 10;
     // addTicketWithRadius uses level = FULL(33) - radius. Radius 2 therefore
     // gives level 31 (ENTITY_TICKING) at the player's chunk and a local 5x5
     // chunk bubble, instead of loading the full view distance while skipping.
@@ -86,6 +95,8 @@ public final class GravityManager implements GravityService {
     private final Map<UUID, ChunkAnchor> chunkAnchors = new HashMap<>();
     private final Map<UUID, GravitySyncPayload> lastClientSync = new HashMap<>();
     private final Map<UUID, SteeringPlan> steeringPlans = new HashMap<>();
+    private final Map<UUID, MobPosture> mobPostures = new HashMap<>();
+    private final Map<UUID, PathPlan> pathPlans = new HashMap<>();
     private final Map<Level, String> dimensionKeys = new IdentityHashMap<>();
     private MinecraftServer cachedDataServer;
     private GravityWorldData cachedWorldData;
@@ -94,6 +105,7 @@ public final class GravityManager implements GravityService {
     private volatile GravityState configFallback = fallbackState(GravityConfig.get());
     private int scanTimer;
     private int syncTimer;
+    private int pathsThisTick;
     private boolean clientSyncDirty;
 
     private GravityManager() {
@@ -473,6 +485,8 @@ public final class GravityManager implements GravityService {
         clientTerminalVelocity = 0.0;
         gravityCache.clear();
         steeringPlans.clear();
+        mobPostures.clear();
+        pathPlans.clear();
         dimensionKeys.clear();
         applyAllEntities(server);
         syncAllPlayers(server, true);
@@ -482,6 +496,9 @@ public final class GravityManager implements GravityService {
         GravityConfig.Settings settings = GravityConfig.reload();
         configFallback = fallbackState(settings);
         gravityCache.clear();
+        steeringPlans.clear();
+        mobPostures.clear();
+        pathPlans.clear();
         GravityWorldData data = data(server);
         if (!settings.persistentEntityStates()) {
             if (!data.getEntityStates().isEmpty()) {
@@ -502,6 +519,7 @@ public final class GravityManager implements GravityService {
 
     public void onServerTick(MinecraftServer server) {
         GravityConfig.Settings settings = GravityConfig.get();
+        pathsThisTick = 0;
         for (ServerLevel level : server.getAllLevels()) {
             for (ServerPlayer player : level.players()) {
                 tickTransit(player, settings);
@@ -511,7 +529,8 @@ public final class GravityManager implements GravityService {
             scanTimer = 0;
             if (data(server).isActive()) {
                 boolean trackPresent = !gravityCache.isEmpty()
-                        || !transit.isEmpty() || !steeringPlans.isEmpty();
+                        || !transit.isEmpty() || !steeringPlans.isEmpty()
+                        || !mobPostures.isEmpty() || !pathPlans.isEmpty();
                 Set<UUID> present = trackPresent ? new HashSet<>() : null;
                 for (ServerLevel level : server.getAllLevels()) {
                     for (Entity entity : level.getAllEntities()) {
@@ -526,6 +545,8 @@ public final class GravityManager implements GravityService {
                 if (present != null) {
                     gravityCache.retainAll(present);
                     steeringPlans.keySet().removeIf(uuid -> !present.contains(uuid));
+                    mobPostures.keySet().removeIf(uuid -> !present.contains(uuid));
+                    pathPlans.keySet().removeIf(uuid -> !present.contains(uuid));
                     transit.keySet().removeIf(uuid -> {
                         if (!present.contains(uuid)) {
                             releaseChunkAnchor(uuid);
@@ -810,69 +831,287 @@ public final class GravityManager implements GravityService {
         return true;
     }
 
-    /** Server-side idle drift for mobs whose own AI supplies no movement input. */
-    public void applyZeroGravityMobDrift(LivingEntity entity) {
-        if (!(entity instanceof Mob mob)) {
-            return;
-        }
-        GravityConfig.Settings settings = GravityConfig.get();
-        if (!settings.zeroGravityMobWander() || mob.level().isClientSide() || !mob.isAlive()
-                || mob.isNoAi() || mob.isNoGravity() || mob.isPassenger() || mob.isSpectator()
+    /**
+     * Whether vanilla travel must be suppressed for this mob because the
+     * authoritative zero-gravity controller replaces it. This is evaluated on
+     * the server only, including for mob subclasses that override travel and
+     * skip LivingEntity.travel (such as Ghast and Phantom).
+     */
+    public boolean shouldSuppressZeroGravityMobTravel(Mob mob) {
+        if (mob == null || mob.level().isClientSide() || !mob.isAlive() || mob.isNoAi()
+                || mob.isNoGravity() || mob.isPassenger() || mob.isSpectator()
                 || mob.isFallFlying() || mob.isInWater() || mob.isInLava()) {
-            return;
+            return false;
         }
-        if (mob.xxa != 0.0F || mob.zza != 0.0F || mob.isJumping() || mob.isShiftKeyDown()) {
-            return;
-        }
-        double thrust = settings.zeroGravityThrust();
-        if (!(thrust > 0.0) || !Double.isFinite(thrust)) {
+        return isZeroGravity(mob);
+    }
+
+    /**
+     * Authoritative server-side zero-gravity movement for every Mob. It runs at
+     * the end of aiStep so it also handles mobs that override travel. Vanilla
+     * travel is cancelled for these mobs; therefore this method always applies
+     * the current velocity (or a small control correction) exactly once per
+     * tick, even when there is no target, input or wander impulse.
+     */
+    public void applyZeroGravityMobControl(LivingEntity entity) {
+        if (!(entity instanceof Mob mob) || mob.level().isClientSide()) {
             return;
         }
         UUID uuid = mob.getUUID();
-        long mostSignificantBits = uuid.getMostSignificantBits();
-        long leastSignificantBits = uuid.getLeastSignificantBits();
-        int tickCount = mob.tickCount;
-        if (!ZeroGravityMobWander.isImpulseTick(
-                mostSignificantBits, leastSignificantBits, tickCount)) {
+        if (!mob.isAlive() || mob.isNoAi() || mob.isNoGravity() || mob.isPassenger()
+                || mob.isSpectator() || mob.isFallFlying() || mob.isInWater()
+                || mob.isInLava() || !isZeroGravity(mob)) {
+            mobPostures.remove(uuid);
+            pathPlans.remove(uuid);
             return;
         }
-        if (!isZeroGravity(mob)) {
-            return;
-        }
-        ZeroGravityMobWander.Impulse impulse = ZeroGravityMobWander.impulse(
-                mostSignificantBits, leastSignificantBits, tickCount, thrust);
-        if (impulse == null) {
-            return;
-        }
+        GravityConfig.Settings settings = GravityConfig.get();
+        double thrust = settings.zeroGravityThrust();
+        boolean hasThrust = thrust > 0.0 && Double.isFinite(thrust);
         ZeroGravityMobSteering.Mobility mobility = classifyMob(mob);
         double maxSpeed = ZeroGravityMobSteering.maxSpeed(mobility);
+        double thrustScale = ZeroGravityMobSteering.thrustScale(mobility);
         Vec3 current = mob.getDeltaMovement();
-        if (current.lengthSqr() >= maxSpeed * maxSpeed) {
-            return;
+        double mx = current.x;
+        double my = current.y;
+        double mz = current.z;
+        double fromX = mob.getX();
+        double fromY = mob.getY() + mob.getBbHeight() * 0.5;
+        double fromZ = mob.getZ();
+
+        LivingEntity rawTarget = mob.getTarget();
+        LivingEntity target = isValidPursuitTarget(mob, rawTarget) ? rawTarget : null;
+        if (target == null && settings.zeroGravityMobAggro() && mob instanceof Enemy) {
+            target = tryAcquireAggro(mob, settings);
+            if (target != null) {
+                mob.setTarget(target);
+            }
         }
-        ZeroGravityMobSteering.Direction safeDirection = safeSteeringDirection(
-                mob,
-                mob.getX(),
-                mob.getY() + mob.getBbHeight() * 0.5,
-                mob.getZ(),
-                impulse.x(), impulse.y(), impulse.z());
-        if (safeDirection == null) {
-            return;
+
+        double directionX = 0.0;
+        double directionY = 0.0;
+        double directionZ = 0.0;
+        boolean hasDirection = false;
+        if (target != null) {
+            double targetX = target.getX();
+            double targetY = target.getY() + target.getBbHeight() * 0.5;
+            double targetZ = target.getZ();
+            double dx = targetX - fromX;
+            double dy = targetY - fromY;
+            double dz = targetZ - fromZ;
+            double stopDistance = ZeroGravityMobSteering.PURSUIT_STOP_DISTANCE;
+            if (dx * dx + dy * dy + dz * dz > stopDistance * stopDistance) {
+                ZeroGravityMobSteering.Direction direction = pursueDirection(
+                        mob, target, fromX, fromY, fromZ, dx, dy, dz, settings);
+                if (direction != null) {
+                    if (hasThrust) {
+                        double maxAcceleration = thrust * thrustScale;
+                        double vx = direction.x() * maxSpeed - mx;
+                        double vy = direction.y() * maxSpeed - my;
+                        double vz = direction.z() * maxSpeed - mz;
+                        double correctionLengthSqr = vx * vx + vy * vy + vz * vz;
+                        if (correctionLengthSqr > maxAcceleration * maxAcceleration) {
+                            double scale = maxAcceleration / Math.sqrt(correctionLengthSqr);
+                            vx *= scale;
+                            vy *= scale;
+                            vz *= scale;
+                        }
+                        mx += vx;
+                        my += vy;
+                        mz += vz;
+                    }
+                    directionX = direction.x();
+                    directionY = direction.y();
+                    directionZ = direction.z();
+                    hasDirection = true;
+                }
+            } else {
+                // Brake gently instead of drifting through the target.
+                mx *= 0.75;
+                my *= 0.75;
+                mz *= 0.75;
+                directionX = dx;
+                directionY = dy;
+                directionZ = dz;
+                hasDirection = true;
+            }
         }
-        double magnitude = Math.sqrt(impulse.x() * impulse.x()
-                + impulse.y() * impulse.y() + impulse.z() * impulse.z())
-                * ZeroGravityMobSteering.thrustScale(mobility);
-        double mx = current.x + safeDirection.x() * magnitude;
-        double my = current.y + safeDirection.y() * magnitude;
-        double mz = current.z + safeDirection.z() * magnitude;
+
+        if (!hasDirection) {
+            boolean hasInput = mob.xxa != 0.0F || mob.zza != 0.0F
+                    || mob.isJumping() || mob.isShiftKeyDown();
+            if (hasInput) {
+                if (hasThrust) {
+                    Vec3 look = mob.getLookAngle();
+                    double yaw = Math.toRadians(mob.getYRot());
+                    double forward = mob.zza * thrust * thrustScale;
+                    double strafe = mob.xxa * thrust * thrustScale;
+                    double vertical = ((mob.isJumping() ? 1.0 : 0.0)
+                            - (mob.isShiftKeyDown() ? 1.0 : 0.0)) * thrust * thrustScale;
+                    double ax = look.x * forward + Math.cos(yaw) * strafe;
+                    double ay = look.y * forward + vertical;
+                    double az = look.z * forward + Math.sin(yaw) * strafe;
+                    mx += ax;
+                    my += ay;
+                    mz += az;
+                    directionX = ax;
+                    directionY = ay;
+                    directionZ = az;
+                    hasDirection = true;
+                }
+            } else if (settings.zeroGravityMobWander() && hasThrust) {
+                long mostSignificantBits = uuid.getMostSignificantBits();
+                long leastSignificantBits = uuid.getLeastSignificantBits();
+                int tickCount = mob.tickCount;
+                if (ZeroGravityMobWander.isImpulseTick(
+                        mostSignificantBits, leastSignificantBits, tickCount)) {
+                    ZeroGravityMobWander.Impulse impulse = ZeroGravityMobWander.impulse(
+                            mostSignificantBits, leastSignificantBits, tickCount, thrust);
+                    if (impulse != null) {
+                        ZeroGravityMobSteering.Direction direction = safeSteeringDirection(
+                                mob, fromX, fromY, fromZ,
+                                impulse.x(), impulse.y(), impulse.z());
+                        if (direction != null) {
+                            double magnitude = Math.sqrt(impulse.x() * impulse.x()
+                                    + impulse.y() * impulse.y()
+                                    + impulse.z() * impulse.z()) * thrustScale;
+                            mx += direction.x() * magnitude;
+                            my += direction.y() * magnitude;
+                            mz += direction.z() * magnitude;
+                            directionX = direction.x();
+                            directionY = direction.y();
+                            directionZ = direction.z();
+                            hasDirection = true;
+                        }
+                    }
+                }
+            }
+        }
+
         double movementLengthSqr = mx * mx + my * my + mz * mz;
         if (movementLengthSqr > maxSpeed * maxSpeed) {
             double scale = maxSpeed / Math.sqrt(movementLengthSqr);
             mx *= scale;
             my *= scale;
             mz *= scale;
+            movementLengthSqr = maxSpeed * maxSpeed;
+        }
+        if (!hasDirection && movementLengthSqr > 1.0E-12) {
+            directionX = mx;
+            directionY = my;
+            directionZ = mz;
+            hasDirection = true;
         }
         moveZeroGravity(mob, mx, my, mz);
+        if (hasDirection) {
+            updateMobPosture(mob, directionX, directionY, directionZ);
+        } else {
+            updateMobPosture(mob, 0.0, 0.0, 0.0);
+        }
+    }
+
+    private LivingEntity tryAcquireAggro(Mob mob, GravityConfig.Settings settings) {
+        if (!(mob instanceof Enemy) || !(mob.level() instanceof ServerLevel level)) {
+            return null;
+        }
+        int offset = Math.floorMod(mob.getUUID().hashCode(), AGGRO_THROTTLE_TICKS);
+        if (Math.floorMod(mob.tickCount + offset, AGGRO_THROTTLE_TICKS) != 0) {
+            return null;
+        }
+        double range = settings.zeroGravityMobAggroRange();
+        double bestSqr = range * range;
+        LivingEntity best = null;
+        for (ServerPlayer player : level.getPlayers(player -> player.isAlive()
+                && !player.isSpectator() && mob.canAttack(player))) {
+            double distanceSqr = mob.distanceToSqr(player);
+            if (distanceSqr <= bestSqr) {
+                bestSqr = distanceSqr;
+                best = player;
+            }
+        }
+        return best;
+    }
+
+    private ZeroGravityMobSteering.Direction pursueDirection(
+            Mob mob, LivingEntity target, double fromX, double fromY, double fromZ,
+            double dx, double dy, double dz, GravityConfig.Settings settings) {
+        double goalX = dx;
+        double goalY = dy;
+        double goalZ = dz;
+        if (settings.zeroGravityMobPathfinding()) {
+            Waypoint waypoint = pathWaypoint(mob, target, fromX, fromY, fromZ,
+                    target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
+            if (waypoint != null) {
+                goalX = waypoint.x() - fromX;
+                goalY = waypoint.y() - fromY;
+                goalZ = waypoint.z() - fromZ;
+            }
+        }
+        return safeSteeringDirection(mob, fromX, fromY, fromZ, goalX, goalY, goalZ);
+    }
+
+    private Waypoint pathWaypoint(Mob mob, LivingEntity target,
+                                  double fromX, double fromY, double fromZ,
+                                  double targetX, double targetY, double targetZ) {
+        UUID uuid = mob.getUUID();
+        int now = mob.tickCount;
+        PathPlan plan = pathPlans.get(uuid);
+        boolean stale = plan == null || plan.owner() != mob
+                || plan.targetId() != target.getUUID()
+                || now >= plan.expiresAtTick()
+                || Math.abs(plan.goalX() - targetX) > 1.0
+                || Math.abs(plan.goalY() - targetY) > 1.0
+                || Math.abs(plan.goalZ() - targetZ) > 1.0;
+        if (stale) {
+            if (pathsThisTick >= MAX_PATHS_PER_TICK) {
+                return null;
+            }
+            pathsThisTick++;
+            Level level = mob.level();
+            List<ZeroGravityPathfinder.Cell> cells = ZeroGravityPathfinder.find(
+                    Mth.floor(fromX), Mth.floor(fromY), Mth.floor(fromZ),
+                    Mth.floor(targetX), Mth.floor(targetY), Mth.floor(targetZ),
+                    PATH_MAX_NODES, PATH_MAX_DISTANCE, (x, y, z) -> {
+                        BlockPos pos = new BlockPos(x, y, z);
+                        if (!level.isInWorldBounds(pos)) {
+                            return false;
+                        }
+                        return level.getBlockState(pos)
+                                .getCollisionShape(level, pos).isEmpty();
+                    });
+            plan = new PathPlan(mob, target.getUUID(), now + PATH_RECOMPUTE_TICKS,
+                    targetX, targetY, targetZ, List.copyOf(cells));
+            pathPlans.put(uuid, plan);
+        }
+        for (ZeroGravityPathfinder.Cell cell : plan.cells()) {
+            double cx = cell.x() + 0.5;
+            double cy = cell.y() + 0.5;
+            double cz = cell.z() + 0.5;
+            double dx = cx - fromX;
+            double dy = cy - fromY;
+            double dz = cz - fromZ;
+            if (dx * dx + dy * dy + dz * dz > 0.35 * 0.35) {
+                return new Waypoint(cx, cy, cz);
+            }
+        }
+        return null;
+    }
+
+    private void updateMobPosture(Mob mob, double dx, double dy, double dz) {
+        UUID uuid = mob.getUUID();
+        MobPosture previous = mobPostures.get(uuid);
+        float fallbackYaw = previous != null ? previous.yaw() : mob.getYRot();
+        float fallbackPitch = previous != null ? previous.pitch() : mob.getXRot();
+        float yaw = ZeroGravityMobPosture.yawTowards(dx, dy, dz, fallbackYaw);
+        float pitch = ZeroGravityMobPosture.pitchTowards(dx, dy, dz, fallbackPitch);
+        float roll = ZeroGravityTumble.angles(
+                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(),
+                mob.tickCount).roll();
+        mob.setYRot(yaw);
+        mob.setYHeadRot(yaw);
+        mob.setYBodyRot(yaw);
+        mob.setXRot(pitch);
+        mobPostures.put(uuid, new MobPosture(yaw, pitch, roll));
     }
 
     private static boolean isValidPursuitTarget(Mob mob, LivingEntity target) {
@@ -952,9 +1191,34 @@ public final class GravityManager implements GravityService {
         for (GravitySyncPayload.Entry entry : payload.entries()) {
             next.put(entry.entityId(), new ClientGravity(
                     entry.customGravity(), entry.gravity(), entry.noAirDrag(),
-                    entry.terminalVelocity(), entry.zeroGravity()));
+                    entry.terminalVelocity(), entry.zeroGravity(),
+                    entry.postureYaw(), entry.posturePitch(), entry.postureRoll()));
         }
         clientGravity = Map.copyOf(next);
+    }
+
+    public boolean hasClientPosture(Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        ClientGravity gravity = clientGravity.get(entity.getUUID());
+        return gravity != null && gravity.postureYaw() != null
+                && gravity.posturePitch() != null && gravity.postureRoll() != null;
+    }
+
+    public float clientPostureYaw(Entity entity) {
+        ClientGravity gravity = entity == null ? null : clientGravity.get(entity.getUUID());
+        return gravity == null || gravity.postureYaw() == null ? 0.0F : gravity.postureYaw();
+    }
+
+    public float clientPosturePitch(Entity entity) {
+        ClientGravity gravity = entity == null ? null : clientGravity.get(entity.getUUID());
+        return gravity == null || gravity.posturePitch() == null ? 0.0F : gravity.posturePitch();
+    }
+
+    public float clientPostureRoll(Entity entity) {
+        ClientGravity gravity = entity == null ? null : clientGravity.get(entity.getUUID());
+        return gravity == null || gravity.postureRoll() == null ? 0.0F : gravity.postureRoll();
     }
 
     public void removePlayer(UUID playerId) {
@@ -972,6 +1236,8 @@ public final class GravityManager implements GravityService {
     public void onServerStopping() {
         releaseAllChunkAnchors();
         steeringPlans.clear();
+        mobPostures.clear();
+        pathPlans.clear();
         dimensionKeys.clear();
         cachedWorldData = null;
         cachedDataServer = null;
@@ -1013,7 +1279,7 @@ public final class GravityManager implements GravityService {
         List<GravitySyncPayload.Entry> entries = new ArrayList<>();
         GravityConfig.Settings settings = GravityConfig.get();
         for (Entity entity : level.getAllEntities()) {
-            if (entity == player || entity.distanceToSqr(player) > SYNC_RADIUS_SQR) {
+            if (entity.distanceToSqr(player) > SYNC_RADIUS_SQR) {
                 continue;
             }
             GravityState state = getEffectiveState(entity);
@@ -1029,9 +1295,20 @@ public final class GravityManager implements GravityService {
                     && !includeForLiving) {
                 continue;
             }
+            Float postureYaw = null;
+            Float posturePitch = null;
+            Float postureRoll = null;
+            if (zeroGravity && entity instanceof Mob) {
+                MobPosture posture = mobPostures.get(entity.getUUID());
+                if (posture != null) {
+                    postureYaw = posture.yaw();
+                    posturePitch = posture.pitch();
+                    postureRoll = posture.roll();
+                }
+            }
             entries.add(new GravitySyncPayload.Entry(entity.getUUID(), customGravity != null,
                     customGravity == null ? 0.0 : customGravity, noAirDrag, terminalOverride,
-                    zeroGravity));
+                    zeroGravity, postureYaw, posturePitch, postureRoll));
         }
         entries.sort(Comparator.comparing(GravitySyncPayload.Entry::entityId));
         return new GravitySyncPayload(entries, settings.terminalVelocity());
@@ -1274,7 +1551,19 @@ public final class GravityManager implements GravityService {
     }
 
     private record ClientGravity(boolean customGravity, double gravity, boolean noAirDrag,
-                                 Double terminalVelocity, boolean zeroGravity) {
+                                 Double terminalVelocity, boolean zeroGravity,
+                                 Float postureYaw, Float posturePitch, Float postureRoll) {
+    }
+
+    private record MobPosture(float yaw, float pitch, float roll) {
+    }
+
+    private record PathPlan(Entity owner, UUID targetId, int expiresAtTick,
+                            double goalX, double goalY, double goalZ,
+                            List<ZeroGravityPathfinder.Cell> cells) {
+    }
+
+    private record Waypoint(double x, double y, double z) {
     }
 
     private record SteeringPlan(Entity owner, int expiresAtTick,
