@@ -19,5 +19,6 @@ logs/
 *.class
 
 # Local-only notes and developer tools (not part of the published repository)
+.docs/
 docs/
 tools/
