@@ -5,6 +5,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import github.yifei.gravityphysicslib.api.GravityOptions;
 import github.yifei.gravityphysicslib.api.GravityPhysics;
 import github.yifei.gravityphysicslib.api.GravityState;
+import github.yifei.gravityphysicslib.api.GravityZone;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -21,7 +22,8 @@ import java.util.Optional;
 public final class GravityWorldData extends SavedData {
     public record StoredState(String id, double factor, int priority, long expiresAt,
                               Optional<String> dragMode, Optional<String> jumpMode,
-                              Optional<String> fallDamageMode) {
+                              Optional<String> fallDamageMode,
+                              Optional<Double> terminalVelocity) {
         public static final Codec<StoredState> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.STRING.optionalFieldOf("id", "custom").forGetter(StoredState::id),
                 Codec.DOUBLE.optionalFieldOf("factor", 1.0).forGetter(StoredState::factor),
@@ -29,11 +31,21 @@ public final class GravityWorldData extends SavedData {
                 Codec.LONG.optionalFieldOf("expiresAt", 0L).forGetter(StoredState::expiresAt),
                 Codec.STRING.optionalFieldOf("dragMode").forGetter(StoredState::dragMode),
                 Codec.STRING.optionalFieldOf("jumpMode").forGetter(StoredState::jumpMode),
-                Codec.STRING.optionalFieldOf("fallDamageMode").forGetter(StoredState::fallDamageMode)
+                Codec.STRING.optionalFieldOf("fallDamageMode").forGetter(StoredState::fallDamageMode),
+                Codec.DOUBLE.optionalFieldOf("terminalVelocity")
+                        .forGetter(StoredState::terminalVelocity)
         ).apply(instance, StoredState::new));
 
         public StoredState(String id, double factor, int priority, long expiresAt) {
-            this(id, factor, priority, expiresAt, Optional.empty(), Optional.empty(), Optional.empty());
+            this(id, factor, priority, expiresAt, Optional.empty(), Optional.empty(),
+                    Optional.empty(), Optional.empty());
+        }
+
+        public StoredState(String id, double factor, int priority, long expiresAt,
+                           Optional<String> dragMode, Optional<String> jumpMode,
+                           Optional<String> fallDamageMode) {
+            this(id, factor, priority, expiresAt, dragMode, jumpMode, fallDamageMode,
+                    Optional.empty());
         }
 
         public StoredState(String id, double factor, int priority, long expiresAt, GravityOptions options) {
@@ -43,7 +55,8 @@ public final class GravityWorldData extends SavedData {
                     storeOption(options == null ? null : options.jumpMode(),
                             GravityOptions.JumpMode.class),
                     storeOption(options == null ? null : options.fallDamageMode(),
-                            GravityOptions.FallDamageMode.class));
+                            GravityOptions.FallDamageMode.class),
+                    Optional.ofNullable(options == null ? null : options.terminalVelocity()));
         }
 
         public StoredState {
@@ -58,6 +71,7 @@ public final class GravityWorldData extends SavedData {
             dragMode = normalizeOption(dragMode, GravityOptions.DragMode.class);
             jumpMode = normalizeOption(jumpMode, GravityOptions.JumpMode.class);
             fallDamageMode = normalizeOption(fallDamageMode, GravityOptions.FallDamageMode.class);
+            terminalVelocity = normalizeTerminal(terminalVelocity);
         }
 
         public boolean isExpired(long now) {
@@ -66,23 +80,32 @@ public final class GravityWorldData extends SavedData {
 
         public GravityState toState() {
             return new GravityState(id, factor, priority,
-                    optionsFrom(dragMode, jumpMode, fallDamageMode));
+                    optionsFrom(dragMode, jumpMode, fallDamageMode, terminalVelocity));
         }
     }
 
     /** A persisted global or per-dimension default; its tier is implicit. */
     public record StoredDefault(String id, double factor, Optional<String> dragMode,
-                                Optional<String> jumpMode, Optional<String> fallDamageMode) {
+                                Optional<String> jumpMode, Optional<String> fallDamageMode,
+                                Optional<Double> terminalVelocity) {
         public static final Codec<StoredDefault> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.STRING.optionalFieldOf("id", "default").forGetter(StoredDefault::id),
                 Codec.DOUBLE.optionalFieldOf("factor", 1.0).forGetter(StoredDefault::factor),
                 Codec.STRING.optionalFieldOf("dragMode").forGetter(StoredDefault::dragMode),
                 Codec.STRING.optionalFieldOf("jumpMode").forGetter(StoredDefault::jumpMode),
-                Codec.STRING.optionalFieldOf("fallDamageMode").forGetter(StoredDefault::fallDamageMode)
+                Codec.STRING.optionalFieldOf("fallDamageMode").forGetter(StoredDefault::fallDamageMode),
+                Codec.DOUBLE.optionalFieldOf("terminalVelocity")
+                        .forGetter(StoredDefault::terminalVelocity)
         ).apply(instance, StoredDefault::new));
 
         public StoredDefault(String id, double factor) {
-            this(id, factor, Optional.empty(), Optional.empty(), Optional.empty());
+            this(id, factor, Optional.empty(), Optional.empty(), Optional.empty(),
+                    Optional.empty());
+        }
+
+        public StoredDefault(String id, double factor, Optional<String> dragMode,
+                             Optional<String> jumpMode, Optional<String> fallDamageMode) {
+            this(id, factor, dragMode, jumpMode, fallDamageMode, Optional.empty());
         }
 
         public StoredDefault(String id, double factor, GravityOptions options) {
@@ -92,7 +115,8 @@ public final class GravityWorldData extends SavedData {
                     storeOption(options == null ? null : options.jumpMode(),
                             GravityOptions.JumpMode.class),
                     storeOption(options == null ? null : options.fallDamageMode(),
-                            GravityOptions.FallDamageMode.class));
+                            GravityOptions.FallDamageMode.class),
+                    Optional.ofNullable(options == null ? null : options.terminalVelocity()));
         }
 
         public StoredDefault {
@@ -106,11 +130,57 @@ public final class GravityWorldData extends SavedData {
             dragMode = normalizeOption(dragMode, GravityOptions.DragMode.class);
             jumpMode = normalizeOption(jumpMode, GravityOptions.JumpMode.class);
             fallDamageMode = normalizeOption(fallDamageMode, GravityOptions.FallDamageMode.class);
+            terminalVelocity = normalizeTerminal(terminalVelocity);
         }
 
         public GravityState toState(int priority) {
             return new GravityState(id, factor, priority,
-                    optionsFrom(dragMode, jumpMode, fallDamageMode));
+                    optionsFrom(dragMode, jumpMode, fallDamageMode, terminalVelocity));
+        }
+    }
+
+    /** A persisted spherical gravity zone. Coordinates and radius use entity positions. */
+    public record StoredZone(String id, double x, double y, double z, double radius,
+                             int priority, StoredDefault state) {
+        public static final Codec<StoredZone> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.STRING.optionalFieldOf("id", "zone").forGetter(StoredZone::id),
+                Codec.DOUBLE.optionalFieldOf("x", 0.0).forGetter(StoredZone::x),
+                Codec.DOUBLE.optionalFieldOf("y", 0.0).forGetter(StoredZone::y),
+                Codec.DOUBLE.optionalFieldOf("z", 0.0).forGetter(StoredZone::z),
+                Codec.DOUBLE.optionalFieldOf("radius", 16.0).forGetter(StoredZone::radius),
+                Codec.INT.optionalFieldOf("priority", 0).forGetter(StoredZone::priority),
+                StoredDefault.CODEC.optionalFieldOf("state", new StoredDefault("zone", 1.0))
+                        .forGetter(StoredZone::state)
+        ).apply(instance, StoredZone::new));
+
+        public StoredZone {
+            if (id == null || id.isBlank()) {
+                id = "zone";
+            }
+            if (!Double.isFinite(x)) {
+                x = 0.0;
+            }
+            if (!Double.isFinite(y)) {
+                y = 0.0;
+            }
+            if (!Double.isFinite(z)) {
+                z = 0.0;
+            }
+            if (!Double.isFinite(radius) || radius <= 0.0) {
+                radius = 16.0;
+            }
+            state = state == null ? new StoredDefault("zone", 1.0) : state;
+        }
+
+        public GravityZone toZone() {
+            return new GravityZone(id, x, y, z, radius, state.toState(priority));
+        }
+
+        public static StoredZone from(GravityZone zone) {
+            GravityState value = zone.state();
+            return new StoredZone(zone.id(), zone.x(), zone.y(), zone.z(), zone.radius(),
+                    value.priority(),
+                    new StoredDefault(value.id(), value.factor(), value.options()));
         }
     }
 
@@ -122,6 +192,9 @@ public final class GravityWorldData extends SavedData {
                     .xmap(GravityWorldData::statesFromCodec, GravityWorldData::statesToCodec);
     private static final Codec<Map<String, StoredDefault>> DIMENSION_DEFAULTS_CODEC =
             Codec.unboundedMap(Codec.STRING, StoredDefault.CODEC);
+    private static final Codec<Map<String, Map<String, StoredZone>>> ZONES_CODEC =
+            Codec.unboundedMap(Codec.STRING,
+                    Codec.unboundedMap(Codec.STRING, StoredZone.CODEC));
 
     public static final Codec<GravityWorldData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.BOOL.optionalFieldOf("active", false).forGetter(GravityWorldData::isActive),
@@ -129,7 +202,9 @@ public final class GravityWorldData extends SavedData {
             StoredDefault.CODEC.optionalFieldOf("globalDefault")
                     .forGetter(data -> Optional.ofNullable(data.getGlobalDefault())),
             DIMENSION_DEFAULTS_CODEC.optionalFieldOf("dimensionDefaults", Map.of())
-                    .forGetter(GravityWorldData::getDimensionDefaults)
+                    .forGetter(GravityWorldData::getDimensionDefaults),
+            ZONES_CODEC.optionalFieldOf("zones", Map.of())
+                    .forGetter(GravityWorldData::getZones)
     ).apply(instance, GravityWorldData::new));
 
     // Must stay after CODEC: static fields initialize in source order.
@@ -144,6 +219,7 @@ public final class GravityWorldData extends SavedData {
     private final Map<String, Map<Integer, StoredState>> entityStates = new HashMap<>();
     private StoredDefault globalDefault;
     private final Map<String, StoredDefault> dimensionDefaults = new HashMap<>();
+    private final Map<String, Map<String, StoredZone>> zones = new HashMap<>();
 
     GravityWorldData() {
     }
@@ -151,7 +227,8 @@ public final class GravityWorldData extends SavedData {
     private GravityWorldData(boolean active,
                              Map<String, Map<Integer, StoredState>> states,
                              Optional<StoredDefault> globalDefault,
-                             Map<String, StoredDefault> dimensionDefaults) {
+                             Map<String, StoredDefault> dimensionDefaults,
+                             Map<String, Map<String, StoredZone>> zones) {
         this.active = active;
         states.forEach((uuid, byPriority) ->
                 this.entityStates.put(uuid, new HashMap<>(byPriority == null ? Map.of() : byPriority)));
@@ -159,6 +236,19 @@ public final class GravityWorldData extends SavedData {
         dimensionDefaults.forEach((dimension, state) -> {
             if (dimension != null && state != null) {
                 this.dimensionDefaults.put(dimension, state);
+            }
+        });
+        zones.forEach((dimension, byId) -> {
+            if (dimension != null && byId != null && !byId.isEmpty()) {
+                Map<String, StoredZone> copy = new HashMap<>();
+                byId.forEach((id, zone) -> {
+                    if (id != null && zone != null) {
+                        copy.put(id, zone);
+                    }
+                });
+                if (!copy.isEmpty()) {
+                    this.zones.put(dimension, copy);
+                }
             }
         });
     }
@@ -201,6 +291,46 @@ public final class GravityWorldData extends SavedData {
                 ? dimensionDefaults.remove(dimension)
                 : dimensionDefaults.put(dimension, state);
         if (!Objects.equals(previous, state)) {
+            setDirty();
+        }
+    }
+
+    public Map<String, Map<String, StoredZone>> getZones() {
+        return zones;
+    }
+
+    public void setZone(String dimension, StoredZone zone) {
+        if (dimension == null || dimension.isBlank() || zone == null) {
+            return;
+        }
+        Map<String, StoredZone> byId = zones.computeIfAbsent(dimension,
+                ignored -> new HashMap<>());
+        StoredZone previous = byId.put(zone.id(), zone);
+        if (!Objects.equals(previous, zone)) {
+            setDirty();
+        }
+    }
+
+    public boolean removeZone(String dimension, String id) {
+        if (dimension == null || id == null) {
+            return false;
+        }
+        Map<String, StoredZone> byId = zones.get(dimension);
+        if (byId == null) {
+            return false;
+        }
+        boolean removed = byId.remove(id) != null;
+        if (byId.isEmpty()) {
+            zones.remove(dimension);
+        }
+        if (removed) {
+            setDirty();
+        }
+        return removed;
+    }
+
+    public void clearZones(String dimension) {
+        if (dimension != null && zones.remove(dimension) != null) {
             setDirty();
         }
     }
@@ -272,6 +402,18 @@ public final class GravityWorldData extends SavedData {
         }
     }
 
+    private static Optional<Double> normalizeTerminal(Optional<Double> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Optional.empty();
+        }
+        Double value = raw.get();
+        if (value == null || !Double.isFinite(value) || value < 0.0
+                || value > GravityPhysics.MAX_TERMINAL_VELOCITY) {
+            return Optional.empty();
+        }
+        return Optional.of(value);
+    }
+
     private static <E extends Enum<E>> E parseOption(Optional<String> raw, Class<E> type) {
         if (raw == null || raw.isEmpty()) {
             return null;
@@ -284,10 +426,12 @@ public final class GravityWorldData extends SavedData {
     }
 
     private static GravityOptions optionsFrom(Optional<String> drag, Optional<String> jump,
-                                              Optional<String> fall) {
+                                              Optional<String> fall,
+                                              Optional<Double> terminal) {
         return new GravityOptions(
                 parseOption(drag, GravityOptions.DragMode.class),
                 parseOption(jump, GravityOptions.JumpMode.class),
-                parseOption(fall, GravityOptions.FallDamageMode.class));
+                parseOption(fall, GravityOptions.FallDamageMode.class),
+                terminal == null ? null : terminal.orElse(null));
     }
 }

@@ -44,6 +44,8 @@ class GravityConfigTest {
         assertTrue(settings.persistentEntityStates());
         assertEquals(20, settings.cacheTtlTicks());
         assertEquals(0.05, settings.zeroGravityLift());
+        assertEquals(0.0, settings.terminalVelocity());
+        assertEquals(0.05, settings.zeroGravityThrust());
     }
 
     @Test
@@ -60,7 +62,9 @@ class GravityConfigTest {
                   "stopSpeedThreshold": 99.0,
                   "stopTicks": 0,
                   "cacheTtlTicks": -7,
-                  "zeroGravityLift": -2.0
+                  "zeroGravityLift": -2.0,
+                  "terminalVelocity": 9999.0,
+                  "zeroGravityThrust": 2.0
                 }
                 """);
 
@@ -76,6 +80,8 @@ class GravityConfigTest {
         assertEquals(1, settings.stopTicks());
         assertEquals(0, settings.cacheTtlTicks());
         assertEquals(0.0, settings.zeroGravityLift());
+        assertEquals(1000.0, settings.terminalVelocity());
+        assertEquals(1.0, settings.zeroGravityThrust());
     }
 
     @Test
@@ -103,7 +109,8 @@ class GravityConfigTest {
                     "moon": {
                       "factor": 0.2,
                       "dragMode": "vanilla",
-                      "jumpMode": "constant_height"
+                      "jumpMode": "constant_height",
+                      "terminalVelocity": 0.4
                     },
                     "super": {
                       "factor": 5.0,
@@ -116,6 +123,10 @@ class GravityConfigTest {
                     },
                     "clamped": {
                       "factor": 100.0
+                    },
+                    "bad_terminal": {
+                      "factor": 1.0,
+                      "terminalVelocity": 2000.0
                     }
                   }
                 }
@@ -128,6 +139,7 @@ class GravityConfigTest {
         assertEquals(GravityOptions.DragMode.VANILLA, moon.options().dragMode());
         assertEquals(GravityOptions.JumpMode.CONSTANT_HEIGHT, moon.options().jumpMode());
         assertNull(moon.options().fallDamageMode());
+        assertEquals(0.4, moon.options().terminalVelocity());
 
         GravityState superPreset = GravityPresets.byId("SUPER").orElseThrow();
         assertEquals(5.0, superPreset.factor());
@@ -138,6 +150,7 @@ class GravityConfigTest {
 
         assertTrue(GravityPresets.byId("broken").isEmpty());
         assertEquals(40.0, GravityPresets.byId("clamped").orElseThrow().factor());
+        assertNull(GravityPresets.byId("bad_terminal").orElseThrow().options().terminalVelocity());
         assertTrue(GravityPresets.all().containsKey("super"));
     }
 }

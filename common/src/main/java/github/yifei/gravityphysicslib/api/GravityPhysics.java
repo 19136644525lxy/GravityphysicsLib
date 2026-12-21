@@ -14,6 +14,8 @@ public final class GravityPhysics {
     public static final double VANILLA_LIVING_GRAVITY = 0.08;
     /** The gravity attribute is clamped to +/-1.0, so keep custom states below it. */
     public static final double MAX_FACTOR = 40.0;
+    /** Upper bound for a configured or per-state terminal velocity, in blocks/tick. */
+    public static final double MAX_TERMINAL_VELOCITY = 1000.0;
 
     public static final double MOON_FACTOR = 1.62 / REAL_GRAVITY;
     public static final double MARS_FACTOR = 3.71 / REAL_GRAVITY;
@@ -28,6 +30,26 @@ public final class GravityPhysics {
 
     public static double factorForAcceleration(double acceleration) {
         return acceleration / EARTH_GRAVITY;
+    }
+
+    /** Converts a gravity multiplier to an acceleration in metres per second squared. */
+    public static double metersPerSecondSquaredForFactor(double factor) {
+        return factor * REAL_GRAVITY;
+    }
+
+    /** Converts an acceleration in metres per second squared to a gravity multiplier. */
+    public static double factorForMetersPerSecondSquared(double acceleration) {
+        return acceleration / REAL_GRAVITY;
+    }
+
+    /** Converts blocks/tick^2 to metres/second^2. */
+    public static double metersPerSecondSquared(double blocksPerTickSquared) {
+        return blocksPerTickSquared * TICKS_PER_SECOND * TICKS_PER_SECOND;
+    }
+
+    /** Converts metres/second^2 to blocks/tick^2. */
+    public static double blocksPerTickSquared(double metersPerSecondSquared) {
+        return metersPerSecondSquared / (TICKS_PER_SECOND * TICKS_PER_SECOND);
     }
 
     /**

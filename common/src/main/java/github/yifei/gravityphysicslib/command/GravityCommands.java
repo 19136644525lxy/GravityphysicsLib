@@ -1,13 +1,16 @@
 package github.yifei.gravityphysicslib.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import github.yifei.gravityphysicslib.api.GravityOptions;
+import github.yifei.gravityphysicslib.api.GravityPhysics;
 import github.yifei.gravityphysicslib.api.GravityPresets;
 import github.yifei.gravityphysicslib.api.GravityState;
+import github.yifei.gravityphysicslib.api.GravityZone;
 import github.yifei.gravityphysicslib.config.GravityConfig;
 import github.yifei.gravityphysicslib.internal.GravityOptionParser;
 import github.yifei.gravityphysicslib.internal.GravityManager;
@@ -25,6 +28,7 @@ import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.entity.Entity;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /** The /gravityphysicslib command tree. */
@@ -51,6 +55,24 @@ public final class GravityCommands {
                 .then(Commands.literal("default")
                         .then(defaultScope("global", true))
                         .then(defaultScope("dimension", false)))
+                .then(Commands.literal("zone")
+                        .then(Commands.literal("list")
+                                .executes(context -> listZones(context.getSource())))
+                        .then(Commands.literal("remove")
+                                .then(Commands.argument("zone", StringArgument.word())
+                                        .suggests(zoneSuggestions())
+                                        .executes(context -> removeZone(context))))
+                        .then(Commands.literal("clear")
+                                .executes(context -> clearZones(context.getSource())))
+                        .then(Commands.literal("add")
+                                .then(Commands.argument("zone", StringArgument.word())
+                                        .then(Commands.argument("x", DoubleArgument.doubleArg())
+                                                .then(Commands.argument("y", DoubleArgument.doubleArg())
+                                                        .then(Commands.argument("z", DoubleArgument.doubleArg())
+                                                                .then(Commands.argument("radius",
+                                                                                DoubleArgument.doubleArg(0.01, 100000.0))
+                                                                        .then(zonePresetNode())
+                                                                        .then(zoneCustomNode()))))))))
                 .then(Commands.literal("state")
                         .then(Commands.argument("targets", EntityArgument.entities())
                                 .then(Commands.literal("preset")
@@ -64,14 +86,21 @@ public final class GravityCommands {
                                                         .executes(context -> applyPreset(context,
                                                                 IntegerArgument.getInteger(context, "priority"), null)))))
                                 .then(Commands.literal("custom")
-                                        .then(Commands.argument("factor", DoubleArgument.doubleArg(0.0, 40.0))
-                                                .executes(context -> applyCustom(context, 0, null))
-                                                .then(Commands.literal("options")
-                                                        .then(Commands.argument("options", StringArgument.greedyString())
-                                                                .executes(GravityCommands::applyCustomWithOptions)))
+                                        .then(Commands.argument("value", DoubleArgument.doubleArg(0.0,
+                                                        GravityPhysics.MAX_FACTOR * GravityPhysics.REAL_GRAVITY))
+                                                .executes(context -> applyCustom(context, 0, null, false))
+                                                .then(Commands.literal("mps2")
+                                                        .executes(context -> applyCustom(context, 0, null, true))
+                                                        .then(optionNode(context -> applyCustomWithOptions(context, true)))
+                                                        .then(Commands.argument("priority", IntegerArgument.integer())
+                                                                .executes(context -> applyCustom(context,
+                                                                        IntegerArgument.getInteger(context, "priority"),
+                                                                        null, true))))
+                                                .then(optionNode(context -> applyCustomWithOptions(context, false)))
                                                 .then(Commands.argument("priority", IntegerArgument.integer())
                                                         .executes(context -> applyCustom(context,
-                                                                IntegerArgument.getInteger(context, "priority"), null)))))
+                                                                IntegerArgument.getInteger(context, "priority"),
+                                                                null, false)))))
                                 .then(Commands.literal("clear")
                                         .executes(context -> clearAll(context))
                                         .then(Commands.argument("priority", IntegerArgument.integer())
@@ -92,6 +121,50 @@ public final class GravityCommands {
                 SuggestionContext.suggest(GravityPresets.all().keySet(), builder));
     }
 
+    private static SuggestionProvider<CommandSourceStack> zoneSuggestions() {
+        return SuggestionProviders.serverOnly((server, context, builder) ->
+                SuggestionContext.suggest(
+                        GravityManager.INSTANCE.getZones(context.getSource().level())
+                                .stream().map(GravityZone::id).toList(), builder));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> optionNode(
+            Command<CommandSourceStack> handler) {
+        return Commands.literal("options")
+                .then(Commands.argument("options", StringArgument.greedyString())
+                        .executes(handler));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> zonePresetNode() {
+        return Commands.literal("preset")
+                .then(Commands.argument("name", StringArgument.word())
+                        .suggests(presetSuggestions())
+                        .executes(context -> addZonePreset(context, 0, null))
+                        .then(optionNode(GravityCommands::addZonePresetWithOptions))
+                        .then(Commands.argument("priority", IntegerArgument.integer())
+                                .executes(context -> addZonePreset(context,
+                                        IntegerArgument.getInteger(context, "priority"), null))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> zoneCustomNode() {
+        return Commands.literal("custom")
+                        .then(Commands.argument("value", DoubleArgument.doubleArg(0.0,
+                                        GravityPhysics.MAX_FACTOR * GravityPhysics.REAL_GRAVITY))
+                                .executes(context -> addZoneCustom(context, 0, null, false))
+                                .then(Commands.literal("mps2")
+                                        .executes(context -> addZoneCustom(context, 0, null, true))
+                                        .then(optionNode(GravityCommands::addZoneCustomMps2WithOptions))
+                                        .then(Commands.argument("priority", IntegerArgument.integer())
+                                                .executes(context -> addZoneCustom(context,
+                                                        IntegerArgument.getInteger(context, "priority"),
+                                                        null, true))))
+                                .then(optionNode(GravityCommands::addZoneCustomWithOptions))
+                                .then(Commands.argument("priority", IntegerArgument.integer())
+                                        .executes(context -> addZoneCustom(context,
+                                                IntegerArgument.getInteger(context, "priority"),
+                                                null, false))));
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> defaultScope(String scope, boolean global) {
         return Commands.literal(scope)
                 .then(Commands.literal("preset")
@@ -102,11 +175,15 @@ public final class GravityCommands {
                                         .then(Commands.argument("options", StringArgument.greedyString())
                                                 .executes(context -> applyPresetDefault(context, global, true))))))
                 .then(Commands.literal("custom")
-                        .then(Commands.argument("factor", DoubleArgument.doubleArg(0.0, 40.0))
-                                .executes(context -> applyCustomDefault(context, global, false))
-                                .then(Commands.literal("options")
-                                        .then(Commands.argument("options", StringArgument.greedyString())
-                                                .executes(context -> applyCustomDefault(context, global, true))))))
+                        .then(Commands.argument("value", DoubleArgument.doubleArg(0.0,
+                                        GravityPhysics.MAX_FACTOR * GravityPhysics.REAL_GRAVITY))
+                                .executes(context -> applyCustomDefault(context, global, false, false))
+                                .then(Commands.literal("mps2")
+                                        .executes(context -> applyCustomDefault(context, global, false, true))
+                                        .then(optionNode(context -> applyCustomDefault(context,
+                                                global, true, true))))
+                                .then(optionNode(context -> applyCustomDefault(context,
+                                        global, true, false)))))
                 .then(Commands.literal("clear")
                         .executes(context -> clearDefault(context, global)));
     }
@@ -135,10 +212,12 @@ public final class GravityCommands {
         GravityConfig.Settings settings = GravityConfig.get();
         Optional<GravityState> global = GravityManager.INSTANCE.getGlobalDefault(source.getLevel());
         Optional<GravityState> dimension = GravityManager.INSTANCE.getDimensionDefault(source.getLevel());
+        int zones = GravityManager.INSTANCE.getZones(source.getLevel()).size();
         source.sendSuccess(() -> Component.translatable(
                 "gravityphysicslib.command.status",
                 activeLabel(active),
                 settings.defaultFactor(),
+                GravityPhysics.metersPerSecondSquaredForFactor(settings.defaultFactor()),
                 describeDefault(global),
                 describeDefault(dimension),
                 dragModeLabel(settings.dragMode()),
@@ -146,7 +225,9 @@ public final class GravityCommands {
                 fallDamageModeLabel(settings.fallDamageMode()),
                 Component.translatable(settings.chunkSkipEnabled()
                         ? "gravityphysicslib.command.state.on"
-                        : "gravityphysicslib.command.state.off")), false);
+                        : "gravityphysicslib.command.state.off"),
+                settings.terminalVelocity(),
+                zones), false);
         return active ? 1 : 0;
     }
 
@@ -178,6 +259,8 @@ public final class GravityCommands {
                     state.id(),
                     state.factor(),
                     state.acceleration(),
+                    state.metersPerSecondSquared(),
+                    GravityManager.INSTANCE.getEffectiveTerminalVelocity(entity),
                     state.priority(),
                     activeLabel(active)), false);
             return 1;
@@ -192,7 +275,10 @@ public final class GravityCommands {
                 describeDefault(global),
                 source.getLevel().dimension().identifier().toString(),
                 describeDefault(dimension),
-                settings.defaultFactor()), false);
+                settings.defaultFactor(),
+                GravityPhysics.metersPerSecondSquaredForFactor(settings.defaultFactor()),
+                settings.terminalVelocity(),
+                GravityManager.INSTANCE.getZones(source.getLevel()).size()), false);
         return active ? 1 : 0;
     }
 
@@ -200,7 +286,8 @@ public final class GravityCommands {
         if (state.isPresent()) {
             GravityState value = state.get();
             return Component.translatable(
-                    "gravityphysicslib.command.default.describe", value.id(), value.factor());
+                    "gravityphysicslib.command.default.describe",
+                    value.id(), value.factor(), value.metersPerSecondSquared());
         }
         return Component.translatable("gravityphysicslib.command.default.unset");
     }
@@ -226,8 +313,11 @@ public final class GravityCommands {
     }
 
     private static int applyCustomDefault(CommandContext<CommandSourceStack> context,
-                                          boolean global, boolean withOptions) {
-        double factor = DoubleArgument.getDouble(context, "factor");
+                                          boolean global, boolean withOptions, boolean mps2) {
+        Double factor = readFactor(context, mps2);
+        if (factor == null) {
+            return 0;
+        }
         GravityOptions options = readOptions(context, withOptions);
         if (options == null) {
             return 0;
@@ -245,7 +335,7 @@ public final class GravityCommands {
         source.sendSuccess(() -> Component.translatable(global
                 ? "gravityphysicslib.command.default.set.global"
                 : "gravityphysicslib.command.default.set.dimension",
-                state.id(), state.factor()), true);
+                state.id(), state.factor(), state.metersPerSecondSquared()), true);
         return 1;
     }
 
@@ -288,20 +378,47 @@ public final class GravityCommands {
     }
 
     private static int applyCustom(CommandContext<CommandSourceStack> context,
-                                   int priority, GravityOptions options) {
-        double factor = DoubleArgument.getDouble(context, "factor");
+                                   int priority, GravityOptions options, boolean mps2) {
+        Double factor = readFactor(context, mps2);
+        if (factor == null) {
+            return 0;
+        }
         GravityState state = new GravityState("custom", factor, priority,
                 options == null ? GravityOptions.INHERIT : options);
         return apply(context, state, priority);
     }
 
-    private static int applyCustomWithOptions(CommandContext<CommandSourceStack> context) {
+    private static int applyCustomWithOptions(CommandContext<CommandSourceStack> context,
+                                              boolean mps2) {
         SplitOptions split = splitOptionsAndPriority(StringArgument.getString(context, "options"));
         GravityOptions options = parseOptions(context.getSource(), split.options());
         if (options == null) {
             return 0;
         }
-        return applyCustom(context, split.priority(), options);
+        return applyCustom(context, split.priority(), options, mps2);
+    }
+
+    private static Double readFactor(CommandContext<CommandSourceStack> context, boolean mps2) {
+        double value = DoubleArgument.getDouble(context, "value");
+        if (!mps2) {
+            if (!Double.isFinite(value) || value > GravityPhysics.MAX_FACTOR) {
+                context.getSource().sendFailure(Component.translatable(
+                        "gravityphysicslib.command.factor.too_large",
+                        value, GravityPhysics.MAX_FACTOR,
+                        GravityPhysics.MAX_FACTOR * GravityPhysics.REAL_GRAVITY));
+                return null;
+            }
+            return value;
+        }
+        double factor = GravityPhysics.factorForMetersPerSecondSquared(value);
+        if (!Double.isFinite(factor) || factor > GravityPhysics.MAX_FACTOR + 1.0E-9) {
+            context.getSource().sendFailure(Component.translatable(
+                    "gravityphysicslib.command.factor.too_large",
+                    value, GravityPhysics.MAX_FACTOR,
+                    GravityPhysics.MAX_FACTOR * GravityPhysics.REAL_GRAVITY));
+            return null;
+        }
+        return Math.min(factor, GravityPhysics.MAX_FACTOR);
     }
 
     private record SplitOptions(String options, int priority) {
@@ -401,6 +518,114 @@ public final class GravityCommands {
             context.getSource().sendFailure(Component.literal(exception.getMessage()));
             return 0;
         }
+    }
+
+    private static int addZonePreset(CommandContext<CommandSourceStack> context,
+                                     int priority, GravityOptions options) {
+        CommandSourceStack source = context.getSource();
+        String name = StringArgument.getString(context, "name");
+        GravityState state = GravityPresets.byId(name).orElse(null);
+        if (state == null) {
+            source.sendFailure(Component.translatable(
+                    "gravityphysicslib.command.preset.unknown",
+                    name, String.join(", ", GravityPresets.all().keySet())));
+            return 0;
+        }
+        if (options != null) {
+            state = state.withOptions(options);
+        }
+        return addZone(context, state.withPriority(priority));
+    }
+
+    private static int addZonePresetWithOptions(CommandContext<CommandSourceStack> context) {
+        SplitOptions split = splitOptionsAndPriority(StringArgument.getString(context, "options"));
+        GravityOptions options = parseOptions(context.getSource(), split.options());
+        return options == null ? 0 : addZonePreset(context, split.priority(), options);
+    }
+
+    private static int addZoneCustom(CommandContext<CommandSourceStack> context,
+                                     int priority, GravityOptions options, boolean mps2) {
+        Double factor = readFactor(context, mps2);
+        if (factor == null) {
+            return 0;
+        }
+        GravityState state = new GravityState("custom", factor, priority,
+                options == null ? GravityOptions.INHERIT : options);
+        return addZone(context, state);
+    }
+
+    private static int addZoneCustomWithOptions(CommandContext<CommandSourceStack> context) {
+        SplitOptions split = splitOptionsAndPriority(StringArgument.getString(context, "options"));
+        GravityOptions options = parseOptions(context.getSource(), split.options());
+        return options == null ? 0 : addZoneCustom(context, split.priority(), options, false);
+    }
+
+    private static int addZoneCustomMps2WithOptions(CommandContext<CommandSourceStack> context) {
+        SplitOptions split = splitOptionsAndPriority(StringArgument.getString(context, "options"));
+        GravityOptions options = parseOptions(context.getSource(), split.options());
+        return options == null ? 0 : addZoneCustom(context, split.priority(), options, true);
+    }
+
+    private static int addZone(CommandContext<CommandSourceStack> context, GravityState state) {
+        CommandSourceStack source = context.getSource();
+        String id = StringArgument.getString(context, "zone").trim();
+        double x = DoubleArgument.getDouble(context, "x");
+        double y = DoubleArgument.getDouble(context, "y");
+        double z = DoubleArgument.getDouble(context, "z");
+        double radius = DoubleArgument.getDouble(context, "radius");
+        try {
+            GravityZone zone = new GravityZone(id, x, y, z, radius, state);
+            GravityManager.INSTANCE.setZone(source.getLevel(), zone);
+            source.sendSuccess(() -> Component.translatable(
+                    "gravityphysicslib.command.zone.added",
+                    zone.id(), zone.x(), zone.y(), zone.z(), zone.radius(),
+                    state.id(), state.factor(), state.metersPerSecondSquared(),
+                    state.priority()), true);
+            return 1;
+        } catch (IllegalArgumentException exception) {
+            source.sendFailure(Component.translatable(
+                    "gravityphysicslib.command.zone.invalid", exception.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int removeZone(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        String id = StringArgument.getString(context, "zone").trim();
+        if (GravityManager.INSTANCE.removeZone(source.getLevel(), id)) {
+            source.sendSuccess(() -> Component.translatable(
+                    "gravityphysicslib.command.zone.removed", id), true);
+            return 1;
+        }
+        source.sendFailure(Component.translatable(
+                "gravityphysicslib.command.zone.not_found", id));
+        return 0;
+    }
+
+    private static int listZones(CommandSourceStack source) {
+        List<GravityZone> zones = GravityManager.INSTANCE.getZones(source.getLevel());
+        if (zones.isEmpty()) {
+            source.sendSuccess(() -> Component.translatable(
+                    "gravityphysicslib.command.zone.list.empty"), false);
+            return 0;
+        }
+        for (GravityZone zone : zones) {
+            GravityState state = zone.state();
+            source.sendSuccess(() -> Component.translatable(
+                    "gravityphysicslib.command.zone.list.entry",
+                    zone.id(), zone.x(), zone.y(), zone.z(), zone.radius(),
+                    state.id(), state.factor(), state.metersPerSecondSquared(),
+                    state.priority()), false);
+        }
+        return zones.size();
+    }
+
+    private static int clearZones(CommandSourceStack source) {
+        int count = GravityManager.INSTANCE.getZones(source.getLevel()).size();
+        GravityManager.INSTANCE.clearZones(source.getLevel());
+        source.sendSuccess(() -> Component.translatable(
+                "gravityphysicslib.command.zone.cleared", count), true);
+        return count;
     }
 
     private static Component activeLabel(boolean active) {

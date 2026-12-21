@@ -1,6 +1,7 @@
 package github.yifei.gravityphysicslib.network;
 
 import github.yifei.gravityphysicslib.GravityPhysicsLib;
+import github.yifei.gravityphysicslib.api.GravityPhysics;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -14,10 +15,24 @@ import java.util.UUID;
  * Server-to-client snapshot of gravity data for non-living entities.
  * Living entities are synchronized by the vanilla attribute packet.
  */
-public record GravitySyncPayload(List<Entry> entries) implements CustomPacketPayload {
+public record GravitySyncPayload(List<Entry> entries,
+                                 double defaultTerminalVelocity) implements CustomPacketPayload {
     private static final int MAX_ENTRIES = 200_000;
 
-    public record Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag) {
+    public record Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
+                        Double terminalVelocity) {
+        public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag) {
+            this(entityId, customGravity, gravity, noAirDrag, null);
+        }
+
+        public Entry {
+            if (terminalVelocity != null
+                    && (!Double.isFinite(terminalVelocity) || terminalVelocity < 0.0
+                    || terminalVelocity > GravityPhysics.MAX_TERMINAL_VELOCITY)) {
+                throw new IllegalArgumentException(
+                        "Invalid terminal velocity: " + terminalVelocity);
+            }
+        }
     }
 
     public static final Type<GravitySyncPayload> TYPE = new Type<>(
@@ -32,6 +47,15 @@ public record GravitySyncPayload(List<Entry> entries) implements CustomPacketPay
 
     public GravitySyncPayload {
         entries = List.copyOf(entries);
+        if (!Double.isFinite(defaultTerminalVelocity) || defaultTerminalVelocity < 0.0
+                || defaultTerminalVelocity > GravityPhysics.MAX_TERMINAL_VELOCITY) {
+            throw new IllegalArgumentException(
+                    "Invalid default terminal velocity: " + defaultTerminalVelocity);
+        }
+    }
+
+    public GravitySyncPayload(List<Entry> entries) {
+        this(entries, 0.0);
     }
 
     @Override
@@ -40,6 +64,7 @@ public record GravitySyncPayload(List<Entry> entries) implements CustomPacketPay
     }
 
     private static void encode(FriendlyByteBuf buffer, GravitySyncPayload payload) {
+        buffer.writeDouble(payload.defaultTerminalVelocity);
         buffer.writeVarInt(payload.entries.size());
         for (Entry entry : payload.entries) {
             buffer.writeUUID(entry.entityId());
@@ -48,10 +73,15 @@ public record GravitySyncPayload(List<Entry> entries) implements CustomPacketPay
                 buffer.writeDouble(entry.gravity());
             }
             buffer.writeBoolean(entry.noAirDrag());
+            buffer.writeBoolean(entry.terminalVelocity() != null);
+            if (entry.terminalVelocity() != null) {
+                buffer.writeDouble(entry.terminalVelocity());
+            }
         }
     }
 
     private static GravitySyncPayload decode(FriendlyByteBuf buffer) {
+        double defaultTerminalVelocity = buffer.readDouble();
         int size = buffer.readVarInt();
         if (size < 0 || size > MAX_ENTRIES) {
             throw new IllegalArgumentException("Invalid gravity sync entry count: " + size);
@@ -65,8 +95,10 @@ public record GravitySyncPayload(List<Entry> entries) implements CustomPacketPay
                 throw new IllegalArgumentException("Invalid synced gravity: " + gravity);
             }
             boolean noAirDrag = buffer.readBoolean();
-            entries.add(new Entry(entityId, customGravity, gravity, noAirDrag));
+            Double terminalVelocity = buffer.readBoolean() ? buffer.readDouble() : null;
+            entries.add(new Entry(entityId, customGravity, gravity, noAirDrag,
+                    terminalVelocity));
         }
-        return new GravitySyncPayload(entries);
+        return new GravitySyncPayload(entries, defaultTerminalVelocity);
     }
 }

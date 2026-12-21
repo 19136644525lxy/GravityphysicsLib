@@ -74,7 +74,8 @@ class GravityWorldDataTest {
         GravityOptions options = new GravityOptions(
                 GravityOptions.DragMode.VANILLA,
                 GravityOptions.JumpMode.CONSTANT_HEIGHT,
-                GravityOptions.FallDamageMode.VANILLA);
+                GravityOptions.FallDamageMode.VANILLA,
+                0.4);
         GravityWorldData data = new GravityWorldData();
         data.setGlobalDefault(new GravityWorldData.StoredDefault("moon", 0.1651, options));
         Map<Integer, GravityWorldData.StoredState> states = new HashMap<>();
@@ -98,5 +99,41 @@ class GravityWorldDataTest {
         assertEquals(Optional.empty(), unknown.fallDamageMode());
         assertEquals(new GravityOptions(null, GravityOptions.JumpMode.CONSTANT_HEIGHT, null),
                 unknown.toState(0).options());
+    }
+
+    @Test
+    void zonesAndTerminalVelocitySurviveTheCodecRoundTrip() {
+        GravityOptions options = new GravityOptions(
+                GravityOptions.DragMode.OFF,
+                GravityOptions.JumpMode.REALISTIC,
+                GravityOptions.FallDamageMode.CALIBRATED,
+                0.75);
+        GravityWorldData data = new GravityWorldData();
+        data.setZone("minecraft:overworld", new GravityWorldData.StoredZone(
+                "low_zone", 10.5, 64.0, -3.5, 20.0, 3,
+                new GravityWorldData.StoredDefault("moon", 0.2, options)));
+
+        Tag encoded = GravityWorldData.CODEC.encodeStart(NbtOps.INSTANCE, data).getOrThrow();
+        GravityWorldData decoded = GravityWorldData.CODEC.parse(NbtOps.INSTANCE, encoded).getOrThrow();
+
+        GravityWorldData.StoredZone zone = decoded.getZones().get("minecraft:overworld").get("low_zone");
+        assertNotNull(zone);
+        assertEquals(10.5, zone.x());
+        assertEquals(64.0, zone.y());
+        assertEquals(-3.5, zone.z());
+        assertEquals(20.0, zone.radius());
+        assertEquals(3, zone.priority());
+        assertEquals("moon", zone.state().id());
+        assertEquals(options, zone.toZone().state().options());
+        assertEquals(0.75, zone.toZone().state().options().terminalVelocity());
+
+        GravityWorldData.StoredZone invalid = new GravityWorldData.StoredZone(
+                " ", Double.NaN, Double.NaN, Double.NaN, -2.0, 0, null);
+        assertEquals("zone", invalid.id());
+        assertEquals(0.0, invalid.x());
+        assertEquals(0.0, invalid.y());
+        assertEquals(0.0, invalid.z());
+        assertEquals(16.0, invalid.radius());
+        assertNotNull(invalid.state());
     }
 }

@@ -58,7 +58,10 @@ class GravityPhysicsTest {
         assertEquals(GravityPhysics.MOON_FACTOR, GravityPresets.MOON.factor(), EPSILON);
         assertTrue(GravityPresets.byId("EARTH").isPresent());
         assertTrue(GravityPresets.byId("missing").isEmpty());
-        assertEquals(6, GravityPresets.all().size());
+        assertEquals(13, GravityPresets.all().size());
+        assertEquals(3.70 / 9.81, GravityPresets.MERCURY.factor(), EPSILON);
+        assertEquals(274.0 / 9.81, GravityPresets.SUN.factor(), EPSILON);
+        assertEquals(0.62 / 9.81, GravityPresets.PLUTO.factor(), EPSILON);
     }
 
     @Test
@@ -82,5 +85,29 @@ class GravityPhysicsTest {
         assertTrue(options.overridesAnything());
         assertEquals(GravityOptions.JumpMode.REALISTIC,
                 GravityOptions.INHERIT.withJumpMode(GravityOptions.JumpMode.REALISTIC).jumpMode());
+        GravityOptions withTerminal = GravityOptions.INHERIT.withTerminalVelocity(0.5);
+        assertEquals(0.5, withTerminal.terminalVelocity());
+        assertTrue(withTerminal.overridesAnything());
+        assertEquals(0.5, GravityOptions.INHERIT.withTerminalVelocity(0.5)
+                .withDragMode(GravityOptions.DragMode.OFF).terminalVelocity());
+    }
+
+    @Test
+    void accelerationHelpersConvertBetweenMetersPerSecondSquaredAndFactor() {
+        assertEquals(9.81, GravityPhysics.metersPerSecondSquaredForFactor(1.0), EPSILON);
+        assertEquals(1.0, GravityPhysics.factorForMetersPerSecondSquared(9.81), EPSILON);
+        assertEquals(3.71, GravityPhysics.metersPerSecondSquared(
+                GravityPhysics.accelerationForFactor(GravityPhysics.factorForMetersPerSecondSquared(3.71))),
+                EPSILON);
+        assertEquals(0.0, GravityPhysics.factorForMetersPerSecondSquared(0.0), EPSILON);
+        GravityState moon = GravityState.fromMetersPerSecondSquared("moon2", 1.62, 4);
+        assertEquals(GravityPresets.MOON.factor(), moon.factor(), EPSILON);
+        assertEquals(1.62, moon.metersPerSecondSquared(), EPSILON);
+        assertThrows(IllegalArgumentException.class,
+                () -> GravityState.fromMetersPerSecondSquared("too_high", 500.0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> GravityOptions.INHERIT.withTerminalVelocity(-1.0));
+        assertThrows(IllegalArgumentException.class,
+                () -> GravityOptions.INHERIT.withTerminalVelocity(1000.1));
     }
 }

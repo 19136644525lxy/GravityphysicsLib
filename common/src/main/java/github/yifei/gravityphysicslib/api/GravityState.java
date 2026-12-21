@@ -40,6 +40,19 @@ public record GravityState(String id, double factor, int priority, GravityOption
         return new GravityState("custom", factor, 0);
     }
 
+    /** Creates a state from an acceleration expressed in metres per second squared. */
+    public static GravityState fromMetersPerSecondSquared(String id, double acceleration,
+                                                          int priority) {
+        return new GravityState(id, GravityPhysics.factorForMetersPerSecondSquared(acceleration),
+                priority);
+    }
+
+    public static GravityState fromMetersPerSecondSquared(String id, double acceleration,
+                                                          int priority, GravityOptions options) {
+        return new GravityState(id, GravityPhysics.factorForMetersPerSecondSquared(acceleration),
+                priority, options);
+    }
+
     public GravityState withPriority(int newPriority) {
         return new GravityState(id, factor, newPriority, options);
     }
@@ -50,6 +63,11 @@ public record GravityState(String id, double factor, int priority, GravityOption
 
     public double acceleration() {
         return GravityPhysics.accelerationForFactor(factor);
+    }
+
+    /** The downward acceleration in metres per second squared. */
+    public double metersPerSecondSquared() {
+        return GravityPhysics.metersPerSecondSquaredForFactor(factor);
     }
 
     public GravityVector vector() {

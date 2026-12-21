@@ -19,11 +19,11 @@ class GravitySyncPayloadTest {
             GravitySyncPayload payload = new GravitySyncPayload(List.of(
                     new GravitySyncPayload.Entry(
                             UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                            true, 0.024525, true),
+                            true, 0.024525, true, 0.3),
                     new GravitySyncPayload.Entry(
                             UUID.fromString("00000000-0000-0000-0000-000000000002"),
-                            false, 0.0, true)
-            ));
+                            false, 0.0, true, null)
+            ), 0.6);
             GravitySyncPayload.CODEC.encode(buffer, payload);
 
             GravitySyncPayload decoded = GravitySyncPayload.CODEC.decode(buffer);
@@ -31,6 +31,7 @@ class GravitySyncPayloadTest {
             assertEquals(payload, decoded);
             assertEquals(GravitySyncPayload.TYPE, decoded.type());
             assertEquals("gravityphysicslib:gravity_sync", GravitySyncPayload.TYPE.id().toString());
+            assertEquals(0.6, decoded.defaultTerminalVelocity());
         } finally {
             buffer.release();
         }
@@ -53,6 +54,7 @@ class GravitySyncPayloadTest {
     void rejectsInvalidEntryCountsAndGravityValues() {
         FriendlyByteBuf countBuffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
+            countBuffer.writeDouble(0.0);
             countBuffer.writeVarInt(-1);
             assertThrows(IllegalArgumentException.class, () -> GravitySyncPayload.CODEC.decode(countBuffer));
         } finally {
@@ -68,5 +70,25 @@ class GravitySyncPayloadTest {
         } finally {
             gravityBuffer.release();
         }
+
+        FriendlyByteBuf terminalBuffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            terminalBuffer.writeDouble(0.0);
+            terminalBuffer.writeVarInt(1);
+            terminalBuffer.writeUUID(UUID.randomUUID());
+            terminalBuffer.writeBoolean(false);
+            terminalBuffer.writeBoolean(false);
+            terminalBuffer.writeBoolean(true);
+            terminalBuffer.writeDouble(-1.0);
+            assertThrows(IllegalArgumentException.class,
+                    () -> GravitySyncPayload.CODEC.decode(terminalBuffer));
+        } finally {
+            terminalBuffer.release();
+        }
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new GravitySyncPayload(List.of(), 1000.1));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GravitySyncPayload.Entry(UUID.randomUUID(), false, 0.0, false, -0.1));
     }
 }

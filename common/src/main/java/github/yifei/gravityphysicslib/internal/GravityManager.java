@@ -12,6 +12,7 @@ import github.yifei.gravityphysicslib.api.GravityProvider;
 import github.yifei.gravityphysicslib.api.GravityService;
 import github.yifei.gravityphysicslib.api.GravityState;
 import github.yifei.gravityphysicslib.api.GravityVector;
+import github.yifei.gravityphysicslib.api.GravityZone;
 import github.yifei.gravityphysicslib.config.GravityConfig;
 import github.yifei.gravityphysicslib.network.GravitySyncPayload;
 import net.minecraft.resources.Identifier;
@@ -21,6 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -72,6 +74,7 @@ public final class GravityManager implements GravityService {
     private final Map<UUID, ChunkAnchor> chunkAnchors = new HashMap<>();
     private final Map<UUID, GravitySyncPayload> lastClientSync = new HashMap<>();
     private volatile Map<UUID, ClientGravity> clientGravity = Map.of();
+    private volatile double clientTerminalVelocity;
     private volatile GravityState configFallback = fallbackState(GravityConfig.get());
     private int scanTimer;
     private int syncTimer;
@@ -106,7 +109,8 @@ public final class GravityManager implements GravityService {
         int cacheTtl = GravityConfig.get().cacheTtlTicks();
         long now = server.getTickCount();
         String dimension = dimensionKey(entity.level());
-        EffectiveGravityCache cache = cacheTtl > 0 ? gravityCache : null;
+        boolean hasZones = data.getZones().containsKey(dimension);
+        EffectiveGravityCache cache = cacheTtl > 0 && !hasZones ? gravityCache : null;
         if (cache != null) {
             GravityState cached = cache.get(entity.getUUID(), entity, dimension, now);
             if (cached != null) {
@@ -129,6 +133,16 @@ public final class GravityManager implements GravityService {
     @Override
     public GravityVector getEffectiveGravity(Entity entity) {
         return getEffectiveState(entity).vector();
+    }
+
+    @Override
+    public double getEffectiveAcceleration(Entity entity) {
+        return getEffectiveState(entity).acceleration();
+    }
+
+    @Override
+    public double getEffectiveAccelerationMetersPerSecondSquared(Entity entity) {
+        return getEffectiveState(entity).metersPerSecondSquared();
     }
 
     @Override
@@ -164,6 +178,21 @@ public final class GravityManager implements GravityService {
         gravityCache.invalidate(entity.getUUID());
         applyEntity(entity);
         syncAllPlayers(server, false);
+    }
+
+    @Override
+    public void setEntityStateFromMetersPerSecondSquared(Entity entity, String id,
+                                                         double acceleration, int priority) {
+        setEntityStateFromMetersPerSecondSquared(entity, id, acceleration, priority, 0);
+    }
+
+    @Override
+    public void setEntityStateFromMetersPerSecondSquared(Entity entity, String id,
+                                                         double acceleration, int priority,
+                                                         int durationTicks) {
+        setEntityState(entity,
+                GravityState.fromMetersPerSecondSquared(id, acceleration, priority),
+                priority, durationTicks);
     }
 
     @Override
@@ -217,6 +246,23 @@ public final class GravityManager implements GravityService {
         gravityCache.invalidate(entity.getUUID());
         applyEntity(entity);
         syncAllPlayers(server, false);
+    }
+
+    @Override
+    public double getEffectiveTerminalVelocity(Entity entity) {
+        Objects.requireNonNull(entity, "entity");
+        if (entity.level().isClientSide()) {
+            ClientGravity state = clientGravity.get(entity.getUUID());
+            if (state != null && state.terminalVelocity() != null) {
+                return state.terminalVelocity();
+            }
+            return clientTerminalVelocity;
+        }
+        if (!(entity.level() instanceof ServerLevel serverLevel)
+                || !data(serverLevel.getServer()).isActive()) {
+            return 0.0;
+        }
+        return resolveTerminalVelocity(getEffectiveState(entity), GravityConfig.get());
     }
 
     @Override
@@ -304,6 +350,56 @@ public final class GravityManager implements GravityService {
         refreshDefaults(server);
     }
 
+    @Override
+    public List<GravityZone> getZones(Level level) {
+        if (!(level instanceof ServerLevel)) {
+            return List.of();
+        }
+        Map<String, GravityWorldData.StoredZone> stored =
+                data(level.getServer()).getZones().get(dimensionKey(level));
+        if (stored == null || stored.isEmpty()) {
+            return List.of();
+        }
+        List<GravityZone> zones = new ArrayList<>(stored.size());
+        for (GravityWorldData.StoredZone zone : stored.values()) {
+            zones.add(zone.toZone());
+        }
+        return List.copyOf(zones);
+    }
+
+    @Override
+    public void setZone(Level level, GravityZone zone) {
+        Objects.requireNonNull(zone, "zone");
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        data(serverLevel.getServer()).setZone(dimensionKey(level),
+                GravityWorldData.StoredZone.from(zone));
+        refreshDefaults(serverLevel.getServer());
+    }
+
+    @Override
+    public boolean removeZone(Level level, String zoneId) {
+        if (!(level instanceof ServerLevel serverLevel) || zoneId == null) {
+            return false;
+        }
+        boolean removed = data(serverLevel.getServer())
+                .removeZone(dimensionKey(level), zoneId);
+        if (removed) {
+            refreshDefaults(serverLevel.getServer());
+        }
+        return removed;
+    }
+
+    @Override
+    public void clearZones(Level level) {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        data(serverLevel.getServer()).clearZones(dimensionKey(level));
+        refreshDefaults(serverLevel.getServer());
+    }
+
     private void refreshDefaults(MinecraftServer server) {
         gravityCache.clear();
         applyAllEntities(server);
@@ -353,6 +449,7 @@ public final class GravityManager implements GravityService {
         chunkAnchors.clear();
         lastClientSync.clear();
         clientGravity = Map.of();
+        clientTerminalVelocity = 0.0;
         gravityCache.clear();
         applyAllEntities(server);
         syncAllPlayers(server, true);
@@ -534,12 +631,85 @@ public final class GravityManager implements GravityService {
                 == GravityOptions.DragMode.OFF;
     }
 
+    /**
+     * Called at the head of {@code Entity.move}. Caps downward movement to the
+     * effective terminal velocity while leaving upward and horizontal motion
+     * untouched.
+     */
+    public Vec3 clampTerminalVelocity(Entity entity, Vec3 delta) {
+        if (delta.y >= 0.0 || entity.isSpectator() || entity.isPassenger()
+                || entity.isNoGravity() || entity.isInWater() || entity.isInLava()) {
+            return delta;
+        }
+        if (entity instanceof Player player && player.getAbilities().flying) {
+            return delta;
+        }
+        if (entity instanceof LivingEntity living && living.isFallFlying()) {
+            return delta;
+        }
+        double terminal = getEffectiveTerminalVelocity(entity);
+        if (terminal <= 0.0 || delta.y >= -terminal) {
+            return delta;
+        }
+        Vec3 clamped = new Vec3(delta.x, -terminal, delta.z);
+        entity.setDeltaMovement(clamped);
+        return clamped;
+    }
+
+    /**
+     * Replaces vanilla travel in zero gravity when the entity supplies movement
+     * input. Forward/backward follows the 3D look direction, strafing follows
+     * yaw, and jump/shift move along the vertical axis. Without input this
+     * returns false so vanilla zero-gravity drift (and elytra/fluid flight)
+     * keeps working unchanged.
+     */
+    public boolean applyZeroGravityFlight(LivingEntity entity, Vec3 input) {
+        if (!isZeroGravity(entity)) {
+            return false;
+        }
+        if (entity.isPassenger() || entity.isSpectator() || entity.isSleeping()
+                || entity.isFallFlying() || entity.isInWater() || entity.isInLava()) {
+            return false;
+        }
+        if (entity instanceof Player player && player.getAbilities().flying) {
+            return false;
+        }
+        boolean jump = entity.isJumping();
+        boolean shift = entity.isShiftKeyDown();
+        if (input.x == 0.0 && input.z == 0.0 && !jump && !shift) {
+            return false;
+        }
+        double thrust = GravityConfig.get().zeroGravityThrust();
+        if (thrust <= 0.0) {
+            return false;
+        }
+        Vec3 look = entity.getLookAngle();
+        double yaw = Math.toRadians(entity.getYRot());
+        Vec3 left = new Vec3(Math.cos(yaw), 0.0, Math.sin(yaw));
+        Vec3 acceleration = look.scale(input.z * thrust)
+                .add(left.scale(input.x * thrust));
+        double vertical = (jump ? 1.0 : 0.0) - (shift ? 1.0 : 0.0);
+        if (vertical != 0.0) {
+            acceleration = acceleration.add(0.0, vertical * thrust, 0.0);
+        }
+        Vec3 movement = entity.getDeltaMovement().add(acceleration);
+        double maxSpeed = 0.8;
+        if (movement.lengthSqr() > maxSpeed * maxSpeed) {
+            movement = movement.normalize().scale(maxSpeed);
+        }
+        entity.setDeltaMovement(movement);
+        entity.move(MoverType.SELF, movement);
+        return true;
+    }
+
     /** Called by the S2C receiver after it is queued onto the client main thread. */
-    public void applyClientSync(List<GravitySyncPayload.Entry> entries) {
+    public void applyClientSync(GravitySyncPayload payload) {
+        clientTerminalVelocity = payload.defaultTerminalVelocity();
         Map<UUID, ClientGravity> next = new HashMap<>();
-        for (GravitySyncPayload.Entry entry : entries) {
+        for (GravitySyncPayload.Entry entry : payload.entries()) {
             next.put(entry.entityId(), new ClientGravity(
-                    entry.customGravity(), entry.gravity(), entry.noAirDrag()));
+                    entry.customGravity(), entry.gravity(), entry.noAirDrag(),
+                    entry.terminalVelocity()));
         }
         clientGravity = Map.copyOf(next);
     }
@@ -563,6 +733,7 @@ public final class GravityManager implements GravityService {
 
     public void clearClientSync() {
         clientGravity = Map.of();
+        clientTerminalVelocity = 0.0;
         lastClientSync.clear();
         gravityCache.clear();
     }
@@ -591,23 +762,23 @@ public final class GravityManager implements GravityService {
     private GravitySyncPayload buildClientSnapshot(ServerPlayer player) {
         List<GravitySyncPayload.Entry> entries = new ArrayList<>();
         if (!(player.level() instanceof ServerLevel level) || !isActive(level)) {
-            return new GravitySyncPayload(entries);
+            return new GravitySyncPayload(entries, 0.0);
         }
         for (Entity entity : level.getAllEntities()) {
-            if (entity instanceof LivingEntity || entity == player
-                    || entity.distanceToSqr(player) > SYNC_RADIUS_SQR) {
+            if (entity == player || entity.distanceToSqr(player) > SYNC_RADIUS_SQR) {
                 continue;
             }
-            Double customGravity = customGravity(entity);
-            boolean noAirDrag = useNoAirDrag(entity);
-            if (customGravity == null && !noAirDrag) {
+            Double customGravity = entity instanceof LivingEntity ? null : customGravity(entity);
+            boolean noAirDrag = !(entity instanceof LivingEntity) && useNoAirDrag(entity);
+            Double terminalOverride = getEffectiveState(entity).options().terminalVelocity();
+            if (customGravity == null && !noAirDrag && terminalOverride == null) {
                 continue;
             }
             entries.add(new GravitySyncPayload.Entry(entity.getUUID(), customGravity != null,
-                    customGravity == null ? 0.0 : customGravity, noAirDrag));
+                    customGravity == null ? 0.0 : customGravity, noAirDrag, terminalOverride));
         }
         entries.sort(Comparator.comparing(GravitySyncPayload.Entry::entityId));
-        return new GravitySyncPayload(entries);
+        return new GravitySyncPayload(entries, GravityConfig.get().terminalVelocity());
     }
 
     public double adjustFallDistance(Entity entity, double fallDistance) {
@@ -712,6 +883,11 @@ public final class GravityManager implements GravityService {
             case CALIBRATED -> GravityOptions.FallDamageMode.CALIBRATED;
             case VANILLA -> GravityOptions.FallDamageMode.VANILLA;
         };
+    }
+
+    static double resolveTerminalVelocity(GravityState state, GravityConfig.Settings settings) {
+        Double override = state.options().terminalVelocity();
+        return override != null ? override : settings.terminalVelocity();
     }
 
     private static void removeModifier(LivingEntity entity,
@@ -834,7 +1010,8 @@ public final class GravityManager implements GravityService {
         gravityCache.clear();
     }
 
-    private record ClientGravity(boolean customGravity, double gravity, boolean noAirDrag) {
+    private record ClientGravity(boolean customGravity, double gravity, boolean noAirDrag,
+                                 Double terminalVelocity) {
     }
 
     private record ChunkAnchor(ServerLevel level, ChunkPos pos) {
@@ -900,6 +1077,20 @@ public final class GravityManager implements GravityService {
                     statesByUuid.remove(key);
                 }
                 markStatesDirty(server, data);
+            }
+        }
+        // Zones sit above entity states on priority but below providers; a zone's
+        // state carries its own priority, just like a provider's state does.
+        String dimension = dimensionKey(entity.level());
+        Map<String, GravityWorldData.StoredZone> zones = data.getZones().get(dimension);
+        if (zones != null) {
+            Vec3 position = entity.position();
+            for (GravityWorldData.StoredZone stored : zones.values()) {
+                GravityZone zone = stored.toZone();
+                if (zone.contains(position.x, position.y, position.z)
+                        && zone.state().priority() > best.priority()) {
+                    best = zone.state();
+                }
             }
         }
         // With zero or one provider there is nothing to sort; avoid allocating

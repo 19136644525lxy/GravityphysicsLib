@@ -17,12 +17,28 @@ public final class GravityPresets {
     public static final GravityState MOON = new GravityState("moon", GravityPhysics.MOON_FACTOR, 0);
     public static final GravityState MARS = new GravityState("mars", GravityPhysics.MARS_FACTOR, 0);
     public static final GravityState JUPITER = new GravityState("jupiter", GravityPhysics.JUPITER_FACTOR, 0);
+    public static final GravityState MERCURY = new GravityState("mercury",
+            GravityPhysics.factorForMetersPerSecondSquared(3.70), 0);
+    public static final GravityState VENUS = new GravityState("venus",
+            GravityPhysics.factorForMetersPerSecondSquared(8.87), 0);
+    public static final GravityState SUN = new GravityState("sun",
+            GravityPhysics.factorForMetersPerSecondSquared(274.0), 0);
+    public static final GravityState SATURN = new GravityState("saturn",
+            GravityPhysics.factorForMetersPerSecondSquared(10.44), 0);
+    public static final GravityState URANUS = new GravityState("uranus",
+            GravityPhysics.factorForMetersPerSecondSquared(8.69), 0);
+    public static final GravityState NEPTUNE = new GravityState("neptune",
+            GravityPhysics.factorForMetersPerSecondSquared(11.15), 0);
+    public static final GravityState PLUTO = new GravityState("pluto",
+            GravityPhysics.factorForMetersPerSecondSquared(0.62), 0);
     public static final GravityState ZERO_G = new GravityState("zero_g", 0.0, 0);
 
     private static final Map<String, GravityState> PRESETS = new LinkedHashMap<>();
 
     static {
-        for (GravityState state : new GravityState[]{VANILLA, EARTH, MOON, MARS, JUPITER, ZERO_G}) {
+        for (GravityState state : new GravityState[]{
+                VANILLA, EARTH, MOON, MARS, JUPITER, MERCURY, VENUS, SUN,
+                SATURN, URANUS, NEPTUNE, PLUTO, ZERO_G}) {
             PRESETS.put(state.id(), state);
         }
     }

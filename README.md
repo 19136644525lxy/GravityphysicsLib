@@ -4,25 +4,28 @@
 
 **面向 Minecraft 26.4 的现实重力系统与 API 模组**，同时支持 **Fabric** 与 **NeoForge**，以 Architectury API 作为跨平台底座。它把“现实重力”作为一套可配置、可扩展、可持久化的实体物理层提供给玩家和其他模组：玩家、生物、掉落物、投射物等实体都能按统一的重力倍率运动。
 
-> **当前版本：`0.1.0-alpha`（测试分发）**。构建已通过，`common` 模块 43 个单元测试全部通过；游戏内实机体验和视觉/手感仍建议在测试存档中自行验收（见[当前状态与验证](https://github.com/19136644525lxy/GravityphysicsLib#%E5%BD%93%E5%89%8D%E7%8A%B6%E6%80%81%E4%B8%8E%E9%AA%8C%E8%AF%81)）。
+> **当前版本：`0.1.0-alpha`（测试分发）**。构建已通过，`common` 模块 48 个单元测试全部通过，NeoForge 26.4 服务端 RCON 冒烟验证通过；游戏内手感与客户端表现仍建议在测试存档中自行验收（见[当前状态与验证](https://github.com/19136644525lxy/GravityphysicsLib#%E5%BD%93%E5%89%8D%E7%8A%B6%E6%80%81%E4%B8%8E%E9%AA%8C%E8%AF%81)）。
 
 ## 功能
 
 - **现实重力模式**：按存档启用地球重力（9.81 m/s²，约 0.024525 blocks/tick²）；该模式下玩家、生物与非生物实体统一使用物理重力。每个存档的激活状态**不可关闭**。
-- **重力状态与预设**：内置 `vanilla`、`earth`、`moon`、`mars`、`jupiter`、`zero_g`，支持自定义倍率、优先级、持续时间；可在配置文件增加或覆盖预设，并用命令为单个状态覆盖物理选项。
+- **重力状态与预设**：内置 `vanilla`、`earth`、`moon`、`mars`、`jupiter`、`mercury`、`venus`、`sun`、`saturn`、`uranus`、`neptune`、`pluto`、`zero_g`，支持自定义倍率、优先级、持续时间；可在配置文件增加或覆盖预设，并用命令为单个状态覆盖物理选项。
+- **加速度单位**：命令、API、状态对象同时提供 `m/s²` 与 `blocks/tick²` 两种单位；`status`/`query` 显示两种数值，命令支持 `custom <value> mps2` 直接按 m/s² 设置重力，API 提供按加速度读取/设置的方法。
 - **实体级 / 默认层**：实体级状态只作用于选中的实体；`default global` 与 `default dimension` 提供持久化的全局/维度默认重力，决定以后生成的实体和新掉落物的行为。
+- **重力区域/场**：在指定维度按“中心坐标 + 半径 + 重力状态 + 优先级”定义持久化区域；实体进入/离开区域时立即切换有效重力，区域与实体状态、默认层及 `GravityProvider` 统一按优先级解析。
+- **终端速度**：可配置最大下落速度，支持每个状态/预设单独覆盖，服务器与客户端同步并在移动时钳制，避免无限加速。
 - **完整物理校准**：生物的重力、空气阻力、跳跃、摔落伤害通过属性与 Mixin 校准；非生物实体通过 `Entity.getGravity()` / `getAirDrag()` 注入；默认无空气阻力。
-- **失重（0g）自由漂浮**：站在地面的失重实体自动离地，之后在零重力下自由漂移（旁观、创造飞行、睡眠、乘客、`NoGravity` 除外）。
+- **失重（0g）自由漂浮与转向**：站在地面的失重实体自动离地，之后在零重力下自由漂移；活体（玩家以及有移动输入的生物）可在零重力下按视线方向进行三维推力移动（W/S 前后、A/D 横移、Space/Shift 升降），旁观、创造飞行、睡眠、乘客、`NoGravity`、鞘翅、水/熔岩中除外。
 - **高速区块跳过**：玩家高速水平移动时跳过途经区块的加载；跳过期间保留玩家所在区块的 5×5 局部加载锚点与实体追踪，让鞘翅与烟花继续正常工作；停下、传送、换维度或退出时恢复/释放。
-- **对模组友好**：提供 `GravityService`、`GravityProvider`、`GravityChangeEvent`、`GravityComputeEvent` 等 API，支持生命周期管理、默认层、每状态物理选项与有效重力缓存。
+- **对模组友好**：提供 `GravityService`、`GravityProvider`、`GravityChangeEvent`、`GravityComputeEvent`、`GravityZone` 等 API，支持生命周期管理、默认层、区域、终端速度、每状态物理选项与有效重力缓存。
 - **中英文本地化**：提供 `en_us` / `zh_cn` 语言文件；命令反馈、状态显示、选项解析错误，以及 Fabric Mod Menu / NeoForge 模组列表中的名称和描述均支持本地化。
-- **持久化与配置**：存档数据保存在 `world.dat`，JSON 配置位于 `config/gravityphysicslib.json`，可通过 `/gravityphysicslib reload` 热重载。
+- **持久化与配置**：存档数据保存在 `world.dat`（含实体状态、默认层与重力区域），JSON 配置位于 `config/gravityphysicslib.json`，可通过 `/gravityphysicslib reload` 热重载。
 
 ## 当前状态与验证
 
-- **已验证（构建与自动测试）**：Fabric / NeoForge 双端构建成功；43 个 `common` 单元测试通过（物理计算、配置解析与清洗、预设/选项、存档编解码、有效重力缓存、跳过状态机、同步负载等）；Fabric 与 NeoForge 26.4 服务端启动曾成功验证；Maven 本地发布已通过 `:fabric:publish` / `:neoforge:publish` 生成仓库产物；`en_us` / `zh_cn` 语言键与代码引用已核对一致。
-- **需要游戏内验收（由使用者负责）**：失重离地与自由漂浮手感、新掉落物继承默认层、自定义预设/命令 `options`、高速跳过与鞘翅/烟花配合、无区块期间碰撞与落地、客户端预测与多人场景。这些行为有单元测试或服务端启动验证，但尚未做完整实机验收，请在测试存档中确认。
-- **未包含**：方块重力、结构倒塌、方向性重力（向上/水平）和 26.4 以下版本的兼容；26.4.1 兼容组合曾用参数构建验证，当前发布不包含 26.4.1 产物。
+- **已验证（构建与自动测试）**：Fabric / NeoForge 双端构建成功；48 个 `common` 单元测试通过（物理计算与加速度换算、13 个预设、配置解析与清洗、选项解析、终端速度、重力区域、存档编解码、有效重力缓存、跳过状态机、同步负载等）；Fabric 26.4 与 NeoForge 26.4 服务端均通过 RCON 冒烟验证（默认层 m/s² 设置、超限拒绝、终端速度钳制、区域优先级/覆盖/移除/清除、查询显示、reload）；Maven 本地发布已通过 `:fabric:publish` / `:neoforge:publish` 生成仓库产物；`en_us` / `zh_cn` 语言键与代码引用已核对一致。
+- **需要游戏内验收（由使用者负责）**：零重力下的三维移动手感与生物表现、终端速度与鞘翅/烟花/载具配合、区域跨边界即时切换与重启后的持久化、失重离地与自由漂浮、新掉落物继承默认层、高速跳过与鞘翅/烟花配合、客户端预测与多人场景。这些行为有单元测试或 NeoForge 服务端 RCON 验证，但尚未做完整实机验收，请在测试存档中确认。
+- **未包含**：方块重力、结构倒塌、方向性重力（向上/水平）、身体滚转/俯仰姿态控制、重写原版生物 AI，以及 26.4 以下版本的兼容；当前发布不包含 26.4.1 产物。
 
 ## 环境要求
 
@@ -82,12 +85,17 @@ Maven 仓库只包含模组本体及其 POM；你的工程仍需自行声明 Arc
 /gravityphysicslib status
 /gravityphysicslib default global preset earth
 /gravityphysicslib state @e preset zero_g
+/gravityphysicslib state @e custom 3.71 mps2 options terminal=0.5 5
+/gravityphysicslib zone add lunar 100 64 0 24 preset moon options terminal=0.3 10
 ```
 
 - `enable confirm` 会永久启用当前存档的现实重力；`enable` 只显示不可关闭的提示。
 - 用 `default global preset zero_g` 让整个存档（包括之后新生成的实体和新掉落物）失重；用 `state @e preset zero_g` 只影响当前选中的实体。
+- `custom <value> mps2` 按 m/s² 设置重力（如 `3.71 mps2` 等价于火星）；不写 `mps2` 时数值是相对地球的倍率。
+- `zone add <id> <x> <y> <z> <radius> ...` 在当前维度创建（或替换）重力区域；区域优先级直接写数字（带 `options` 时写在选项串末尾），`zone list/remove/clear` 管理区域。
+- 物理选项新增 `terminal=<0..1000|inherit>`，按格/tick 限制最大下落速度；未写时继承全局 `terminalVelocity`，`0` 表示禁用。
 - 命令的参数、选项串（`options drag=...` 等）和更多示例见 **[COMMANDS.md](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/COMMANDS.md)**。
-- 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度和自定义预设；修改后执行 `/gravityphysicslib reload`。
+- 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度、零重力推力、终端速度和自定义预设；修改后执行 `/gravityphysicslib reload`。
 
 ## 给模组开发者的 API
 

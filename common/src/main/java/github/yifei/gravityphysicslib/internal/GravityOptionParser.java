@@ -1,6 +1,7 @@
 package github.yifei.gravityphysicslib.internal;
 
 import github.yifei.gravityphysicslib.api.GravityOptions;
+import github.yifei.gravityphysicslib.api.GravityPhysics;
 
 import java.util.Locale;
 
@@ -60,6 +61,7 @@ public final class GravityOptionParser {
                 case "drag" -> options.withDragMode(parseDrag(value));
                 case "jump" -> options.withJumpMode(parseJump(value));
                 case "fall" -> options.withFallDamageMode(parseFall(value));
+                case "terminal" -> options.withTerminalVelocity(parseTerminal(value));
                 default -> throw new ParseException(
                         "gravityphysicslib.option.error.unknown_key", key);
             };
@@ -95,5 +97,22 @@ public final class GravityOptionParser {
             default -> throw new ParseException(
                     "gravityphysicslib.option.error.fall", value);
         };
+    }
+
+    private static Double parseTerminal(String value) {
+        if (value.equals("inherit")) {
+            return null;
+        }
+        try {
+            double velocity = Double.parseDouble(value);
+            if (!Double.isFinite(velocity) || velocity < 0.0
+                    || velocity > GravityPhysics.MAX_TERMINAL_VELOCITY) {
+                throw new NumberFormatException("out of range");
+            }
+            return velocity;
+        } catch (NumberFormatException exception) {
+            throw new ParseException(
+                    "gravityphysicslib.option.error.terminal", value);
+        }
     }
 }

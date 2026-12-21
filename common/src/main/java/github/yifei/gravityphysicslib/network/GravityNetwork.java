@@ -11,6 +11,6 @@ public final class GravityNetwork {
     public static void register() {
         NetworkManager.registerS2C(GravitySyncPayload.TYPE, GravitySyncPayload.CODEC,
                 (payload, context) -> context.queue(
-                        () -> GravityManager.INSTANCE.applyClientSync(payload.entries())));
+                        () -> GravityManager.INSTANCE.applyClientSync(payload)));
     }
 }

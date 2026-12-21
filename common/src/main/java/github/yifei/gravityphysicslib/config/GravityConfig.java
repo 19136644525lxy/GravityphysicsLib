@@ -36,8 +36,27 @@ public final class GravityConfig {
             int stopTicks,
             boolean persistentEntityStates,
             int cacheTtlTicks,
-            double zeroGravityLift
+            double zeroGravityLift,
+            double terminalVelocity,
+            double zeroGravityThrust
     ) {
+        /** Backwards-compatible constructor used by older callers and tests. */
+        public Settings(boolean autoActivateForDependents,
+                        double defaultFactor,
+                        DragMode dragMode,
+                        JumpMode jumpMode,
+                        FallDamageMode fallDamageMode,
+                        boolean chunkSkipEnabled,
+                        double highSpeedThreshold,
+                        double stopSpeedThreshold,
+                        int stopTicks,
+                        boolean persistentEntityStates,
+                        int cacheTtlTicks,
+                        double zeroGravityLift) {
+            this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
+                    chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
+                    persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05);
+        }
     }
 
     /** A custom preset loaded from the JSON config; options left out inherit the global config. */
@@ -46,6 +65,7 @@ public final class GravityConfig {
         public String dragMode;
         public String jumpMode;
         public String fallDamageMode;
+        public Double terminalVelocity;
     }
 
     public static final class Data {
@@ -61,6 +81,8 @@ public final class GravityConfig {
         public boolean persistentEntityStates = true;
         public int cacheTtlTicks = 20;
         public double zeroGravityLift = 0.05;
+        public double terminalVelocity = 0.0;
+        public double zeroGravityThrust = 0.05;
         public Map<String, PresetData> presets = new LinkedHashMap<>();
     }
 
@@ -114,6 +136,9 @@ public final class GravityConfig {
         double highSpeed = finiteOr(data.highSpeedThreshold, 1.0, 0.01, 1000.0);
         double stopSpeed = finiteOr(data.stopSpeedThreshold, 0.1, 0.0, highSpeed);
         double lift = finiteOr(data.zeroGravityLift, 0.05, 0.0, 1.0);
+        double terminal = finiteOr(data.terminalVelocity, 0.0, 0.0,
+                GravityPhysics.MAX_TERMINAL_VELOCITY);
+        double thrust = finiteOr(data.zeroGravityThrust, 0.05, 0.0, 1.0);
         return new Settings(
                 data.autoActivateForDependents,
                 factor,
@@ -126,7 +151,9 @@ public final class GravityConfig {
                 Math.max(1, data.stopTicks),
                 data.persistentEntityStates,
                 Math.clamp(data.cacheTtlTicks, 0, 1200),
-                lift
+                lift,
+                terminal,
+                thrust
         );
     }
 
@@ -151,7 +178,8 @@ public final class GravityConfig {
             GravityOptions options = new GravityOptions(
                     optionOrNull(data.dragMode, GravityOptions.DragMode.class, id, "dragMode"),
                     optionOrNull(data.jumpMode, GravityOptions.JumpMode.class, id, "jumpMode"),
-                    optionOrNull(data.fallDamageMode, GravityOptions.FallDamageMode.class, id, "fallDamageMode")
+                    optionOrNull(data.fallDamageMode, GravityOptions.FallDamageMode.class, id, "fallDamageMode"),
+                    terminalOrNull(data.terminalVelocity, id)
             );
             parsed.put(id, new GravityState(id, factor, 0, options));
         }
@@ -169,6 +197,18 @@ public final class GravityConfig {
             LOGGER.warn("Ignoring invalid {} '{}' in gravity preset '{}'", key, value, presetId);
             return null;
         }
+    }
+
+    private static Double terminalOrNull(Double value, String presetId) {
+        if (value == null) {
+            return null;
+        }
+        if (!Double.isFinite(value) || value < 0.0 || value > GravityPhysics.MAX_TERMINAL_VELOCITY) {
+            LOGGER.warn("Ignoring invalid terminalVelocity '{}' in gravity preset '{}'",
+                    value, presetId);
+            return null;
+        }
+        return value;
     }
 
     private static double finiteOr(double value, double fallback, double min, double max) {
