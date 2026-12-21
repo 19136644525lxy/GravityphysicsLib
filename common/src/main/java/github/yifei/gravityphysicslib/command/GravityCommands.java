@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import github.yifei.gravityphysicslib.api.GravityOptions;
 import github.yifei.gravityphysicslib.api.GravityPresets;
 import github.yifei.gravityphysicslib.api.GravityState;
@@ -16,6 +17,8 @@ import net.minecraft.commands.arguments.DoubleArgument;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.Permissions;
@@ -52,6 +55,7 @@ public final class GravityCommands {
                         .then(Commands.argument("targets", EntityArgument.entities())
                                 .then(Commands.literal("preset")
                                         .then(Commands.argument("name", StringArgument.word())
+                                                .suggests(presetSuggestions())
                                                 .executes(context -> applyPreset(context, 0, null))
                                                 .then(Commands.literal("options")
                                                         .then(Commands.argument("options", StringArgument.greedyString())
@@ -82,10 +86,17 @@ public final class GravityCommands {
                         .executes(context -> activate(context.getSource())));
     }
 
+    /** Suggests every built-in and config-defined preset name, evaluated on demand on the server. */
+    private static SuggestionProvider<CommandSourceStack> presetSuggestions() {
+        return SuggestionProviders.serverOnly((server, context, builder) ->
+                SuggestionContext.suggest(GravityPresets.all().keySet(), builder));
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> defaultScope(String scope, boolean global) {
         return Commands.literal(scope)
                 .then(Commands.literal("preset")
                         .then(Commands.argument("name", StringArgument.word())
+                                .suggests(presetSuggestions())
                                 .executes(context -> applyPresetDefault(context, global, false))
                                 .then(Commands.literal("options")
                                         .then(Commands.argument("options", StringArgument.greedyString())

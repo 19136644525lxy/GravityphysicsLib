@@ -26,6 +26,8 @@
 | `/gravityphysicslib state <targets> custom <factor> [options <opts>] [priority]` | 用自定义倍率设置实体级状态 |
 | `/gravityphysicslib state <targets> clear [priority]` | 清除实体级状态（不带 `priority` 时清除该实体全部状态） |
 
+所有 `preset <name>` 的 `name` 都支持 Tab 补全，候选来自内置预设以及 `config/gravityphysicslib.json` 中定义的 `presets`，执行 `/gravityphysicslib reload` 后补全列表会同步更新。
+
 ## 参数说明
 
 | 参数 | 说明 |
