@@ -45,7 +45,10 @@ public final class GravityConfig {
             boolean zeroGravityCameraRoll,
             boolean zeroGravityMobAggro,
             double zeroGravityMobAggroRange,
-            boolean zeroGravityMobPathfinding
+            boolean zeroGravityMobPathfinding,
+            boolean zeroGravityPlayerSelfStabilize,
+            double zeroGravitySpinDamping,
+            double zeroGravitySpinMaxSpeed
     ) {
         /** Backwards-compatible constructor without the planning/aggro/camera options. */
         public Settings(boolean autoActivateForDependents,
@@ -68,7 +71,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, zeroGravityMobWander, zeroGravityTumbling,
-                    false, true, 24.0, true);
+                    false, true, 24.0, true, false, 0.9995, 4.5);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -91,7 +94,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, zeroGravityMobWander, true,
-                    false, true, 24.0, true);
+                    false, true, 24.0, true, false, 0.9995, 4.5);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -113,7 +116,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, true, true,
-                    false, true, 24.0, true);
+                    false, true, 24.0, true, false, 0.9995, 4.5);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -132,7 +135,7 @@ public final class GravityConfig {
             this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05, true, true,
-                    false, true, 24.0, true);
+                    false, true, 24.0, true, false, 0.9995, 4.5);
         }
     }
 
@@ -167,6 +170,9 @@ public final class GravityConfig {
         public boolean zeroGravityMobAggro = true;
         public double zeroGravityMobAggroRange = 24.0;
         public boolean zeroGravityMobPathfinding = true;
+        public boolean zeroGravityPlayerSelfStabilize = false;
+        public double zeroGravitySpinDamping = 0.9995;
+        public double zeroGravitySpinMaxSpeed = 4.5;
         public Map<String, PresetData> presets = new LinkedHashMap<>();
     }
 
@@ -269,6 +275,9 @@ public final class GravityConfig {
         target.zeroGravityMobAggro = source.zeroGravityMobAggro;
         target.zeroGravityMobAggroRange = source.zeroGravityMobAggroRange;
         target.zeroGravityMobPathfinding = source.zeroGravityMobPathfinding;
+        target.zeroGravityPlayerSelfStabilize = source.zeroGravityPlayerSelfStabilize;
+        target.zeroGravitySpinDamping = source.zeroGravitySpinDamping;
+        target.zeroGravitySpinMaxSpeed = source.zeroGravitySpinMaxSpeed;
         target.presets = new LinkedHashMap<>();
         if (source.presets != null) {
             for (Map.Entry<String, PresetData> entry : source.presets.entrySet()) {
@@ -309,6 +318,8 @@ public final class GravityConfig {
                 GravityPhysics.MAX_TERMINAL_VELOCITY);
         double thrust = finiteOr(data.zeroGravityThrust, 0.05, 0.0, 1.0);
         double aggroRange = finiteOr(data.zeroGravityMobAggroRange, 24.0, 4.0, 64.0);
+        double spinDamping = finiteOr(data.zeroGravitySpinDamping, 0.9995, 0.95, 1.0);
+        double spinMaxSpeed = finiteOr(data.zeroGravitySpinMaxSpeed, 4.5, 0.5, 10.0);
         return new Settings(
                 data.autoActivateForDependents,
                 factor,
@@ -329,7 +340,10 @@ public final class GravityConfig {
                 data.zeroGravityCameraRoll,
                 data.zeroGravityMobAggro,
                 aggroRange,
-                data.zeroGravityMobPathfinding
+                data.zeroGravityMobPathfinding,
+                data.zeroGravityPlayerSelfStabilize,
+                spinDamping,
+                spinMaxSpeed
         );
     }
 

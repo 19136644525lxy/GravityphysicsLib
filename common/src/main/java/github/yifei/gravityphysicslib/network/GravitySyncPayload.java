@@ -24,29 +24,59 @@ public record GravitySyncPayload(List<Entry> entries,
                         Double terminalVelocity, boolean zeroGravity,
                         Float postureYaw, Float posturePitch, Float postureRoll,
                         Float postureYawRate, Float posturePitchRate,
-                        Float postureRollRate) {
+                        Float postureRollRate, Orientation orientation) {
+        /**
+         * Optional player rigid-body attitude: quaternion (x, y, z, w) and
+         * body-axis angular velocity (wx, wy, wz) in degrees per tick.
+         */
+        public record Orientation(float x, float y, float z, float w,
+                                  float wx, float wy, float wz) {
+            public Orientation {
+                if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)
+                        || !Float.isFinite(w) || !Float.isFinite(wx)
+                        || !Float.isFinite(wy) || !Float.isFinite(wz)) {
+                    throw new IllegalArgumentException("Invalid synced orientation");
+                }
+                double lengthSqr = (double) x * x + (double) y * y
+                        + (double) z * z + (double) w * w;
+                if (!(lengthSqr > 1.0E-4)) {
+                    throw new IllegalArgumentException("Invalid synced orientation");
+                }
+            }
+        }
+
+        public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
+                     Double terminalVelocity, boolean zeroGravity,
+                     Float postureYaw, Float posturePitch, Float postureRoll,
+                     Float postureYawRate, Float posturePitchRate,
+                     Float postureRollRate) {
+            this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, zeroGravity,
+                    postureYaw, posturePitch, postureRoll,
+                    postureYawRate, posturePitchRate, postureRollRate, null);
+        }
+
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
                      Double terminalVelocity, boolean zeroGravity,
                      Float postureYaw, Float posturePitch, Float postureRoll) {
             this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, zeroGravity,
-                    postureYaw, posturePitch, postureRoll, null, null, null);
+                    postureYaw, posturePitch, postureRoll, null, null, null, null);
         }
 
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
                      Double terminalVelocity, boolean zeroGravity) {
             this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, zeroGravity,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
 
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag,
                      Double terminalVelocity) {
             this(entityId, customGravity, gravity, noAirDrag, terminalVelocity, false,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
 
         public Entry(UUID entityId, boolean customGravity, double gravity, boolean noAirDrag) {
             this(entityId, customGravity, gravity, noAirDrag, null, false,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
 
         public Entry {
@@ -135,6 +165,18 @@ public record GravitySyncPayload(List<Entry> entries,
                 buffer.writeFloat(entry.posturePitchRate());
                 buffer.writeFloat(entry.postureRollRate());
             }
+            boolean hasOrientation = entry.orientation() != null;
+            buffer.writeBoolean(hasOrientation);
+            if (hasOrientation) {
+                GravitySyncPayload.Entry.Orientation orientation = entry.orientation();
+                buffer.writeFloat(orientation.x());
+                buffer.writeFloat(orientation.y());
+                buffer.writeFloat(orientation.z());
+                buffer.writeFloat(orientation.w());
+                buffer.writeFloat(orientation.wx());
+                buffer.writeFloat(orientation.wy());
+                buffer.writeFloat(orientation.wz());
+            }
         }
     }
 
@@ -171,9 +213,16 @@ public record GravitySyncPayload(List<Entry> entries,
                 posturePitchRate = buffer.readFloat();
                 postureRollRate = buffer.readFloat();
             }
+            GravitySyncPayload.Entry.Orientation orientation = null;
+            if (buffer.readBoolean()) {
+                orientation = new GravitySyncPayload.Entry.Orientation(
+                        buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                        buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                        buffer.readFloat());
+            }
             entries.add(new Entry(entityId, customGravity, gravity, noAirDrag,
                     terminalVelocity, zeroGravity, postureYaw, posturePitch, postureRoll,
-                    postureYawRate, posturePitchRate, postureRollRate));
+                    postureYawRate, posturePitchRate, postureRollRate, orientation));
         }
         return new GravitySyncPayload(entries, defaultTerminalVelocity);
     }

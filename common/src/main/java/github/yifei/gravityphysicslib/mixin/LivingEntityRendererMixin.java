@@ -5,6 +5,7 @@ import com.mojang.math.Axis;
 import github.yifei.gravityphysicslib.client.TumbleRenderState;
 import github.yifei.gravityphysicslib.config.GravityConfig;
 import github.yifei.gravityphysicslib.internal.GravityManager;
+import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
 import github.yifei.gravityphysicslib.internal.ZeroGravityTumble;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
@@ -15,6 +16,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.joml.Quaternionf;
 
 import java.util.UUID;
 
@@ -45,9 +47,23 @@ public abstract class LivingEntityRendererMixin {
         if (!active) {
             return;
         }
+        tumble.gravityphysicslib$clearTumbleQuaternion();
         UUID uuid = entity.getUUID();
-        ZeroGravityTumble.Angles angles = GravityManager.INSTANCE.clientPostureAngles(
-                entity, entity instanceof Player ? state.xRot : 0.0F);
+        ZeroGravityTumble.Angles angles = null;
+        if (entity instanceof Player) {
+            ZeroGravityOrientation.Pose orientation = GravityManager.INSTANCE.clientOrientation(entity);
+            if (orientation != null) {
+                tumble.gravityphysicslib$setTumbleQuaternion(
+                        orientation.x(), orientation.y(), orientation.z(), orientation.w());
+                tumble.gravityphysicslib$setTumbleAngularVelocity(
+                        orientation.wx(), orientation.wy(), orientation.wz());
+                angles = ZeroGravityOrientation.euler(orientation);
+            }
+        }
+        if (angles == null) {
+            angles = GravityManager.INSTANCE.clientPostureAngles(
+                    entity, entity instanceof Player ? state.xRot : 0.0F);
+        }
         if (angles == null) {
             angles = ZeroGravityTumble.angles(
                     uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(),
@@ -69,9 +85,17 @@ public abstract class LivingEntityRendererMixin {
         }
         float halfHeight = state.boundingBoxHeight * 0.5F;
         poseStack.translate(0.0F, halfHeight, 0.0F);
-        poseStack.rotateDegrees(Axis.YP, tumble.gravityphysicslib$tumbleYaw());
-        poseStack.rotateDegrees(Axis.XP, tumble.gravityphysicslib$tumblePitch());
-        poseStack.rotateDegrees(Axis.ZP, tumble.gravityphysicslib$tumbleRoll());
+        if (tumble.gravityphysicslib$hasTumbleQuaternion()) {
+            poseStack.rotate(new Quaternionf(
+                    tumble.gravityphysicslib$tumbleQuatX(),
+                    tumble.gravityphysicslib$tumbleQuatY(),
+                    tumble.gravityphysicslib$tumbleQuatZ(),
+                    tumble.gravityphysicslib$tumbleQuatW()));
+        } else {
+            poseStack.rotateDegrees(Axis.YP, tumble.gravityphysicslib$tumbleYaw());
+            poseStack.rotateDegrees(Axis.XP, tumble.gravityphysicslib$tumblePitch());
+            poseStack.rotateDegrees(Axis.ZP, tumble.gravityphysicslib$tumbleRoll());
+        }
         poseStack.translate(0.0F, -halfHeight, 0.0F);
     }
 }

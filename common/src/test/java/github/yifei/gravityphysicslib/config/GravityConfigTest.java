@@ -53,6 +53,9 @@ class GravityConfigTest {
         assertTrue(settings.zeroGravityMobAggro());
         assertEquals(24.0, settings.zeroGravityMobAggroRange());
         assertTrue(settings.zeroGravityMobPathfinding());
+        assertFalse(settings.zeroGravityPlayerSelfStabilize());
+        assertEquals(0.9995, settings.zeroGravitySpinDamping());
+        assertEquals(4.5, settings.zeroGravitySpinMaxSpeed());
     }
 
     @Test
@@ -78,7 +81,10 @@ class GravityConfigTest {
                   "zeroGravityCameraRoll": true,
                   "zeroGravityMobAggro": false,
                   "zeroGravityMobAggroRange": 999.0,
-                  "zeroGravityMobPathfinding": false
+                  "zeroGravityMobPathfinding": false,
+                  "zeroGravityPlayerSelfStabilize": true,
+                  "zeroGravitySpinDamping": 0.1,
+                  "zeroGravitySpinMaxSpeed": 999.0
                 }
                 """);
 
@@ -102,6 +108,9 @@ class GravityConfigTest {
         assertEquals(false, settings.zeroGravityMobAggro());
         assertEquals(64.0, settings.zeroGravityMobAggroRange());
         assertEquals(false, settings.zeroGravityMobPathfinding());
+        assertTrue(settings.zeroGravityPlayerSelfStabilize());
+        assertEquals(0.95, settings.zeroGravitySpinDamping());
+        assertEquals(10.0, settings.zeroGravitySpinMaxSpeed());
     }
 
     @Test
@@ -213,6 +222,9 @@ class GravityConfigTest {
         copy.zeroGravityThrust = 0.33;
         copy.zeroGravityMobAggroRange = 48.0;
         copy.zeroGravityMobPathfinding = false;
+        copy.zeroGravityPlayerSelfStabilize = true;
+        copy.zeroGravitySpinDamping = 0.99;
+        copy.zeroGravitySpinMaxSpeed = 3.5;
         copy.presets.clear();
         // The stored snapshot and live presets are untouched until applyData.
         assertEquals(0.2, GravityConfig.customPresets().get("moon").factor());
@@ -224,12 +236,17 @@ class GravityConfigTest {
         assertEquals(0.33, applied.zeroGravityThrust());
         assertEquals(48.0, applied.zeroGravityMobAggroRange());
         assertFalse(applied.zeroGravityMobPathfinding());
+        assertTrue(applied.zeroGravityPlayerSelfStabilize());
+        assertEquals(0.99, applied.zeroGravitySpinDamping());
+        assertEquals(3.5, applied.zeroGravitySpinMaxSpeed());
         assertTrue(GravityConfig.customPresets().isEmpty());
         String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
         assertTrue(saved.contains("\"configVersion\": 2"));
         assertTrue(saved.contains("\"zeroGravityTumbling\": false"));
         assertTrue(saved.contains("\"zeroGravityCameraRoll\": true"));
         assertTrue(saved.contains("\"zeroGravityMobAggroRange\": 48.0"));
+        assertTrue(saved.contains("\"zeroGravityPlayerSelfStabilize\": true"));
+        assertTrue(saved.contains("\"zeroGravitySpinDamping\": 0.99"));
 
         // Mutating the caller's data or a later copy must not leak into stored state.
         copy.zeroGravityTumbling = true;

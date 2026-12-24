@@ -111,6 +111,7 @@ class GravitySyncPayloadTest {
             terminalBuffer.writeBoolean(false);
             terminalBuffer.writeBoolean(false);
             terminalBuffer.writeBoolean(false);
+            terminalBuffer.writeBoolean(false);
             assertThrows(IllegalArgumentException.class,
                     () -> GravitySyncPayload.CODEC.decode(terminalBuffer));
         } finally {
@@ -154,5 +155,39 @@ class GravitySyncPayloadTest {
         assertThrows(IllegalArgumentException.class, () -> new GravitySyncPayload.Entry(
                 UUID.randomUUID(), false, 0.0, false, null, true,
                 10.0F, 20.0F, 30.0F, Float.NaN, 0.2F, 0.3F));
+    }
+
+    @Test
+    void roundTripsRigidBodyOrientationAndRejectsInvalidValues() {
+        GravitySyncPayload.Entry.Orientation orientation =
+                new GravitySyncPayload.Entry.Orientation(
+                        0.0F, 0.0F, 0.38268343F, 0.92387953F, 0.05F, -0.07F, 1.8F);
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            GravitySyncPayload payload = new GravitySyncPayload(List.of(
+                    new GravitySyncPayload.Entry(
+                            UUID.fromString("00000000-0000-0000-0000-000000000005"),
+                            false, 0.0, true, null, true,
+                            12.5F, -30.0F, 45.25F, 0.05F, -0.07F, 1.8F, orientation)));
+            GravitySyncPayload.CODEC.encode(buffer, payload);
+
+            GravitySyncPayload decoded = GravitySyncPayload.CODEC.decode(buffer);
+
+            assertEquals(payload, decoded);
+            assertEquals(orientation, decoded.entries().getFirst().orientation());
+            assertEquals(1.8F, decoded.entries().getFirst().orientation().wz());
+        } finally {
+            buffer.release();
+        }
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new GravitySyncPayload.Entry.Orientation(
+                        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GravitySyncPayload.Entry.Orientation(
+                        Float.NaN, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GravitySyncPayload.Entry.Orientation(
+                        0.0F, 0.0F, 0.0F, 1.0F, 0.0F, Float.POSITIVE_INFINITY, 0.0F));
     }
 }

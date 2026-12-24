@@ -9,9 +9,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Adds a little controlled secondary motion to a floating player model so it
- * reads as a person holding their posture in microgravity instead of a rigid
- * mannequin pinned sideways.
+ * Adds inertia-driven secondary motion to a floating player model. Limbs
+ * trail behind the body's angular velocity and drift slightly with a slow
+ * idle sway, so the model reads as a relaxed body in microgravity instead of
+ * a rigid mannequin.
  */
 @Mixin(PlayerModel.class)
 public abstract class PlayerModelMixin {
@@ -27,19 +28,29 @@ public abstract class PlayerModelMixin {
         PlayerModel model = (PlayerModel) (Object) this;
         float roll = (float) Math.toRadians(tumble.gravityphysicslib$tumbleRoll());
         float pitch = (float) Math.toRadians(tumble.gravityphysicslib$tumblePitch());
-        float phase = state.ageInTicks * 0.085F;
-        float splay = 0.045F + 0.025F * (float) Math.sin(phase * 0.7F)
-                + Math.abs(roll) * 0.16F;
-        float drift = phase * 0.65F;
+        float spinX = (float) Math.toRadians(tumble.gravityphysicslib$tumbleSpinX());
+        float spinY = (float) Math.toRadians(tumble.gravityphysicslib$tumbleSpinY());
+        float spinZ = (float) Math.toRadians(tumble.gravityphysicslib$tumbleSpinZ());
+        float speed = Math.min(1.0F, (float) Math.sqrt(spinX * spinX + spinY * spinY
+                + spinZ * spinZ));
+        float phase = state.ageInTicks * 0.075F;
+        float sway = (float) Math.sin(phase);
+        float splay = 0.05F + speed * 0.24F + Math.abs(roll) * 0.05F + sway * 0.018F;
         model.rightArm.zRot -= splay;
         model.leftArm.zRot += splay;
-        model.rightLeg.zRot -= splay * 0.35F;
-        model.leftLeg.zRot += splay * 0.35F;
-        model.rightArm.xRot += 0.07F * (float) Math.sin(drift);
-        model.leftArm.xRot -= 0.07F * (float) Math.sin(drift + 1.3F);
-        model.rightLeg.xRot += 0.035F * (float) Math.sin(drift + 0.6F);
-        model.leftLeg.xRot -= 0.035F * (float) Math.sin(drift + 1.9F);
-        model.head.zRot -= roll * 0.35F;
-        model.head.xRot -= pitch * 0.15F;
+        model.rightLeg.zRot -= splay * 0.42F;
+        model.leftLeg.zRot += splay * 0.42F;
+        float yawTrail = Math.max(-0.28F, Math.min(0.28F, spinY * 1.4F));
+        model.rightArm.zRot += yawTrail;
+        model.leftArm.zRot += yawTrail;
+        model.rightLeg.zRot += yawTrail * 0.35F;
+        model.leftLeg.zRot += yawTrail * 0.35F;
+        float pitchTrail = Math.max(-0.30F, Math.min(0.30F, -spinX * 1.6F));
+        model.rightArm.xRot += pitchTrail + sway * 0.035F;
+        model.leftArm.xRot += pitchTrail - sway * 0.035F;
+        model.rightLeg.xRot += pitchTrail * 0.55F + sway * 0.018F;
+        model.leftLeg.xRot += pitchTrail * 0.55F - sway * 0.018F;
+        model.head.zRot -= roll * 0.22F;
+        model.head.xRot -= pitch * 0.10F;
     }
 }

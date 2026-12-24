@@ -15,6 +15,22 @@ public abstract class LivingEntityRenderStateMixin implements TumbleRenderState 
     private float gravityphysicslib$tumbleRoll;
     @Unique
     private float gravityphysicslib$tumbleYaw;
+    @Unique
+    private boolean gravityphysicslib$hasTumbleQuaternion;
+    @Unique
+    private float gravityphysicslib$tumbleQuatX;
+    @Unique
+    private float gravityphysicslib$tumbleQuatY;
+    @Unique
+    private float gravityphysicslib$tumbleQuatZ;
+    @Unique
+    private float gravityphysicslib$tumbleQuatW;
+    @Unique
+    private float gravityphysicslib$tumbleSpinX;
+    @Unique
+    private float gravityphysicslib$tumbleSpinY;
+    @Unique
+    private float gravityphysicslib$tumbleSpinZ;
 
     @Override
     public boolean gravityphysicslib$isTumbling() {
@@ -46,5 +62,66 @@ public abstract class LivingEntityRenderStateMixin implements TumbleRenderState 
         gravityphysicslib$tumblePitch = pitch;
         gravityphysicslib$tumbleRoll = roll;
         gravityphysicslib$tumbleYaw = yaw;
+    }
+
+    @Override
+    public boolean gravityphysicslib$hasTumbleQuaternion() {
+        return gravityphysicslib$hasTumbleQuaternion;
+    }
+
+    @Override
+    public float gravityphysicslib$tumbleQuatX() {
+        return gravityphysicslib$tumbleQuatX;
+    }
+
+    @Override
+    public float gravityphysicslib$tumbleQuatY() {
+        return gravityphysicslib$tumbleQuatY;
+    }
+
+    @Override
+    public float gravityphysicslib$tumbleQuatZ() {
+        return gravityphysicslib$tumbleQuatZ;
+    }
+
+    @Override
+    public float gravityphysicslib$tumbleQuatW() {
+        return gravityphysicslib$tumbleQuatW;
+    }
+
+    @Override
+    public void gravityphysicslib$setTumbleQuaternion(float x, float y, float z, float w) {
+        gravityphysicslib$hasTumbleQuaternion = true;
+        gravityphysicslib$tumbleQuatX = x;
+        gravityphysicslib$tumbleQuatY = y;
+        gravityphysicslib$tumbleQuatZ = z;
+        gravityphysicslib$tumbleQuatW = w;
+    }
+
+    @Override
+    public void gravityphysicslib$clearTumbleQuaternion() {
+        gravityphysicslib$hasTumbleQuaternion = false;
+    }
+
+    @Override
+    public float gravityphysicslib$tumbleSpinX() {
+        return gravityphysicslib$tumbleSpinX;
+    }
+
+    @Override
+    public float gravityphysicslib$tumbleSpinY() {
+        return gravityphysicslib$tumbleSpinY;
+    }
+
+    @Override
+    public float gravityphysicslib$tumbleSpinZ() {
+        return gravityphysicslib$tumbleSpinZ;
+    }
+
+    @Override
+    public void gravityphysicslib$setTumbleAngularVelocity(float x, float y, float z) {
+        gravityphysicslib$tumbleSpinX = x;
+        gravityphysicslib$tumbleSpinY = y;
+        gravityphysicslib$tumbleSpinZ = z;
     }
 }

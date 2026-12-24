@@ -37,25 +37,62 @@ public final class GravityConfigScreen extends Screen {
     protected void init() {
         int x = contentX();
         int width = contentWidth();
-        int y = 26;
-        int rowHeight = 22;
+        int colGap = 6;
+        int colWidth = Math.max(60, (width - colGap) / 2);
+        int rightX = x + colWidth + colGap;
+        int y = 24;
+        int rowHeight = 20;
 
         this.addRenderableWidget(Checkbox.builder(
                         Component.translatable("gravityphysicslib.config.tumbling"), this.font)
                 .pos(x, y)
-                .maxWidth(width)
+                .maxWidth(colWidth)
                 .selected(this.data.zeroGravityTumbling)
                 .onValueChange((checkbox, selected) -> this.data.zeroGravityTumbling = selected)
                 .build());
-        y += rowHeight;
         this.addRenderableWidget(Checkbox.builder(
                         Component.translatable("gravityphysicslib.config.camera_roll"), this.font)
-                .pos(x, y)
-                .maxWidth(width)
+                .pos(rightX, y)
+                .maxWidth(colWidth)
                 .selected(this.data.zeroGravityCameraRoll)
                 .onValueChange((checkbox, selected) -> this.data.zeroGravityCameraRoll = selected)
                 .build());
         y += rowHeight;
+
+        this.addRenderableWidget(Checkbox.builder(
+                        Component.translatable("gravityphysicslib.config.self_stabilize"), this.font)
+                .pos(x, y)
+                .maxWidth(colWidth)
+                .selected(this.data.zeroGravityPlayerSelfStabilize)
+                .onValueChange((checkbox, selected) ->
+                        this.data.zeroGravityPlayerSelfStabilize = selected)
+                .build());
+        this.addRenderableWidget(Checkbox.builder(
+                        Component.translatable("gravityphysicslib.config.mob_wander"), this.font)
+                .pos(rightX, y)
+                .maxWidth(colWidth)
+                .selected(this.data.zeroGravityMobWander)
+                .onValueChange((checkbox, selected) -> this.data.zeroGravityMobWander = selected)
+                .build());
+        y += rowHeight;
+
+        this.addRenderableWidget(Checkbox.builder(
+                        Component.translatable("gravityphysicslib.config.mob_aggro"), this.font)
+                .pos(x, y)
+                .maxWidth(colWidth)
+                .selected(this.data.zeroGravityMobAggro)
+                .onValueChange((checkbox, selected) -> this.data.zeroGravityMobAggro = selected)
+                .build());
+        this.addRenderableWidget(Checkbox.builder(
+                        Component.translatable("gravityphysicslib.config.mob_pathfinding"), this.font)
+                .pos(rightX, y)
+                .maxWidth(colWidth)
+                .selected(this.data.zeroGravityMobPathfinding)
+                .onValueChange((checkbox, selected) ->
+                        this.data.zeroGravityMobPathfinding = selected)
+                .build());
+        y += rowHeight;
+
         Component cameraRollWarning = Component.translatable(
                 "gravityphysicslib.config.camera_roll_warning");
         int warningLines = Math.max(1,
@@ -63,48 +100,35 @@ public final class GravityConfigScreen extends Screen {
         int warningHeight = warningLines * 9;
         this.cameraRollWarningY = y + 1;
         y += warningHeight + 4;
-        this.addRenderableWidget(Checkbox.builder(
-                        Component.translatable("gravityphysicslib.config.mob_wander"), this.font)
-                .pos(x, y)
-                .maxWidth(width)
-                .selected(this.data.zeroGravityMobWander)
-                .onValueChange((checkbox, selected) -> this.data.zeroGravityMobWander = selected)
-                .build());
-        y += rowHeight;
-        this.addRenderableWidget(Checkbox.builder(
-                        Component.translatable("gravityphysicslib.config.mob_aggro"), this.font)
-                .pos(x, y)
-                .maxWidth(width)
-                .selected(this.data.zeroGravityMobAggro)
-                .onValueChange((checkbox, selected) -> this.data.zeroGravityMobAggro = selected)
-                .build());
-        y += rowHeight;
-        this.addRenderableWidget(Checkbox.builder(
-                        Component.translatable("gravityphysicslib.config.mob_pathfinding"), this.font)
-                .pos(x, y)
-                .maxWidth(width)
-                .selected(this.data.zeroGravityMobPathfinding)
-                .onValueChange((checkbox, selected) ->
-                        this.data.zeroGravityMobPathfinding = selected)
-                .build());
-        y += rowHeight + 6;
 
-        this.addRenderableWidget(new ValueSlider(x, y, width, 20,
+        int sliderHeight = 18;
+        int buttonY = this.height - 24;
+        int sliderStep = Math.max(14, Math.min(20, (buttonY - y - 6 - sliderHeight) / 4));
+        this.addRenderableWidget(new ValueSlider(x, y, width, sliderHeight,
                 "gravityphysicslib.config.thrust", this.data.zeroGravityThrust,
                 0.0, 1.0, "%.2f",
                 value -> this.data.zeroGravityThrust = value));
-        y += rowHeight;
-        this.addRenderableWidget(new ValueSlider(x, y, width, 20,
+        y += sliderStep;
+        this.addRenderableWidget(new ValueSlider(x, y, width, sliderHeight,
                 "gravityphysicslib.config.lift", this.data.zeroGravityLift,
                 0.0, 1.0, "%.2f",
                 value -> this.data.zeroGravityLift = value));
-        y += rowHeight;
-        this.addRenderableWidget(new ValueSlider(x, y, width, 20,
+        y += sliderStep;
+        this.addRenderableWidget(new ValueSlider(x, y, width, sliderHeight,
                 "gravityphysicslib.config.aggro_range", this.data.zeroGravityMobAggroRange,
                 4.0, 64.0, "%.0f",
                 value -> this.data.zeroGravityMobAggroRange = value));
+        y += sliderStep;
+        this.addRenderableWidget(new ValueSlider(x, y, width, sliderHeight,
+                "gravityphysicslib.config.spin_damping", this.data.zeroGravitySpinDamping,
+                0.95, 1.0, "%.3f",
+                value -> this.data.zeroGravitySpinDamping = value));
+        y += sliderStep;
+        this.addRenderableWidget(new ValueSlider(x, y, width, sliderHeight,
+                "gravityphysicslib.config.spin_max_speed", this.data.zeroGravitySpinMaxSpeed,
+                0.5, 10.0, "%.1f",
+                value -> this.data.zeroGravitySpinMaxSpeed = value));
 
-        int buttonY = this.height - 28;
         int halfWidth = Math.max(60, (width - 4) / 2);
         this.addRenderableWidget(Button.builder(
                         Component.translatable("gravityphysicslib.config.save"), button -> this.save())
@@ -122,7 +146,7 @@ public final class GravityConfigScreen extends Screen {
         graphics.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
         graphics.centeredText(this.font,
                 Component.translatable("gravityphysicslib.config.hint"),
-                this.width / 2, this.height - 42, 0xFFA0A0A0);
+                this.width / 2, this.height - 36, 0xFFA0A0A0);
         if (this.cameraRollWarningY > 0) {
             graphics.textWithWordWrap(this.font,
                     Component.translatable("gravityphysicslib.config.camera_roll_warning"),
