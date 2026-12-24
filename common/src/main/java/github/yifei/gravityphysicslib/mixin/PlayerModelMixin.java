@@ -26,8 +26,11 @@ public abstract class PlayerModelMixin {
             return;
         }
         PlayerModel model = (PlayerModel) (Object) this;
+        // The whole body already carries the view yaw/pitch quaternion, so
+        // vanilla's additional head look rotation would apply it twice.
+        model.head.xRot = 0.0F;
+        model.head.yRot = 0.0F;
         float roll = (float) Math.toRadians(tumble.gravityphysicslib$tumbleRoll());
-        float pitch = (float) Math.toRadians(tumble.gravityphysicslib$tumblePitch());
         float spinX = (float) Math.toRadians(tumble.gravityphysicslib$tumbleSpinX());
         float spinY = (float) Math.toRadians(tumble.gravityphysicslib$tumbleSpinY());
         float spinZ = (float) Math.toRadians(tumble.gravityphysicslib$tumbleSpinZ());
@@ -51,6 +54,5 @@ public abstract class PlayerModelMixin {
         model.rightLeg.xRot += pitchTrail * 0.55F + sway * 0.018F;
         model.leftLeg.xRot += pitchTrail * 0.55F - sway * 0.018F;
         model.head.zRot -= roll * 0.22F;
-        model.head.xRot -= pitch * 0.10F;
     }
 }

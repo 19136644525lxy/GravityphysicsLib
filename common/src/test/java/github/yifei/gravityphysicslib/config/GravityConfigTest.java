@@ -53,9 +53,9 @@ class GravityConfigTest {
         assertTrue(settings.zeroGravityMobAggro());
         assertEquals(24.0, settings.zeroGravityMobAggroRange());
         assertTrue(settings.zeroGravityMobPathfinding());
-        assertFalse(settings.zeroGravityPlayerSelfStabilize());
-        assertEquals(0.9995, settings.zeroGravitySpinDamping());
-        assertEquals(4.5, settings.zeroGravitySpinMaxSpeed());
+        assertTrue(settings.zeroGravityPlayerSelfStabilize());
+        assertEquals(0.85, settings.zeroGravitySpinDamping());
+        assertEquals(3.0, settings.zeroGravitySpinMaxSpeed());
     }
 
     @Test
@@ -64,7 +64,7 @@ class GravityConfigTest {
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
                 {
-                  "configVersion": 2,
+                  "configVersion": 3,
                   "defaultFactor": 999.0,
                   "dragMode": "bogus",
                   "jumpMode": "constant_height",
@@ -109,7 +109,7 @@ class GravityConfigTest {
         assertEquals(64.0, settings.zeroGravityMobAggroRange());
         assertEquals(false, settings.zeroGravityMobPathfinding());
         assertTrue(settings.zeroGravityPlayerSelfStabilize());
-        assertEquals(0.95, settings.zeroGravitySpinDamping());
+        assertEquals(0.5, settings.zeroGravitySpinDamping());
         assertEquals(10.0, settings.zeroGravitySpinMaxSpeed());
     }
 
@@ -141,8 +141,35 @@ class GravityConfigTest {
         GravityConfig.load(configDir);
 
         assertFalse(GravityConfig.get().zeroGravityCameraRoll());
+        assertTrue(GravityConfig.get().zeroGravityPlayerSelfStabilize());
+        assertEquals(0.85, GravityConfig.get().zeroGravitySpinDamping());
+        assertEquals(3.0, GravityConfig.get().zeroGravitySpinMaxSpeed());
         String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
-        assertTrue(saved.contains("\"configVersion\": 2"));
+        assertTrue(saved.contains("\"configVersion\": 3"));
+    }
+
+    @Test
+    void versionTwoConfigKeepsCameraRollButMigratesOldSpinDefaults() throws IOException {
+        Path configDir = tempDir.resolve("version-two");
+        Files.createDirectories(configDir);
+        Files.writeString(configDir.resolve("gravityphysicslib.json"), """
+                {
+                  "configVersion": 2,
+                  "zeroGravityCameraRoll": true,
+                  "zeroGravityPlayerSelfStabilize": false,
+                  "zeroGravitySpinDamping": 0.9995,
+                  "zeroGravitySpinMaxSpeed": 4.5
+                }
+                """);
+
+        GravityConfig.load(configDir);
+
+        assertTrue(GravityConfig.get().zeroGravityCameraRoll());
+        assertTrue(GravityConfig.get().zeroGravityPlayerSelfStabilize());
+        assertEquals(0.85, GravityConfig.get().zeroGravitySpinDamping());
+        assertEquals(3.0, GravityConfig.get().zeroGravitySpinMaxSpeed());
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"configVersion\": 3"));
     }
 
     @Test
@@ -206,7 +233,7 @@ class GravityConfigTest {
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
                 {
-                  "configVersion": 2,
+                  "configVersion": 3,
                   "presets": {
                     "moon": {
                       "factor": 0.2
@@ -241,7 +268,7 @@ class GravityConfigTest {
         assertEquals(3.5, applied.zeroGravitySpinMaxSpeed());
         assertTrue(GravityConfig.customPresets().isEmpty());
         String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
-        assertTrue(saved.contains("\"configVersion\": 2"));
+        assertTrue(saved.contains("\"configVersion\": 3"));
         assertTrue(saved.contains("\"zeroGravityTumbling\": false"));
         assertTrue(saved.contains("\"zeroGravityCameraRoll\": true"));
         assertTrue(saved.contains("\"zeroGravityMobAggroRange\": 48.0"));

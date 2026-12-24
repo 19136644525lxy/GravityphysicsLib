@@ -1,22 +1,21 @@
 package github.yifei.gravityphysicslib.internal;
 
 /**
- * Server-authoritative rigid-body orientation for a player tumbling in zero
- * gravity.
+ * Orientation and roll dynamics for a player in zero gravity.
  *
- * <p>The orientation is stored as a unit quaternion and advanced by a body-axis
- * angular velocity measured in degrees per tick. There is no restoring spring
- * and no angle clamp: with the default very low damping a player keeps rotating
- * through full revolutions, while movement input adds small torques. An
- * optional self-stabilizing mode can be enabled in the config to pull the body
- * back upright.</p>
+ * <p>The body itself follows the player's look direction while rendering; this
+ * class models the controlled roll around the view axis as a unit quaternion
+ * advanced by a body-axis angular velocity in degrees per tick. There is no
+ * automatic idle spin and no angle clamp: holding strafe left/right rolls the
+ * body through full revolutions, and after release the roll either damps to a
+ * stop at any angle or springs back upright when self-stabilizing is enabled.</p>
  */
 public final class ZeroGravityOrientation {
-    public static final double DEFAULT_DAMPING = 0.9995;
-    public static final double DEFAULT_MAX_SPEED_DEGREES_PER_TICK = 4.5;
+    public static final double DEFAULT_DAMPING = 0.85;
+    public static final double DEFAULT_MAX_SPEED_DEGREES_PER_TICK = 3.0;
     public static final float MAX_EXTRAPOLATION_TICKS = 10.0F;
-    public static final double SELF_STABILIZE_SPRING = 0.0025;
-    public static final double SELF_STABILIZE_DAMPING = 0.985;
+    public static final double PLAYER_ROLL_ACCELERATION = 0.5;
+    public static final double PLAYER_ROLL_SPRING = 0.015;
 
     private static final double MAX_ACCEL = 0.5;
     private static final double MAX_RATE = 12.0;
@@ -64,22 +63,6 @@ public final class ZeroGravityOrientation {
         }
     }
 
-    /** Deterministic initial attitude and a sustained, slightly tilted tumble. */
-    public static Pose seededPlayer(long mostSigBits, long leastSigBits) {
-        long seed = mostSigBits ^ Long.rotateLeft(leastSigBits, 23);
-        float pitch = (float) ((random(seed, 41L) * 2.0 - 1.0) * 8.0);
-        float yaw = (float) ((random(seed, 42L) * 2.0 - 1.0) * 6.0);
-        float roll = (float) ((random(seed, 43L) * 2.0 - 1.0) * 12.0);
-        Pose initial = fromEuler(pitch, yaw, roll);
-
-        double rollMagnitude = lerp(0.9, 2.4, random(seed, 44L));
-        float rollRate = (float) ((random(seed, 45L) < 0.5 ? -1.0 : 1.0) * rollMagnitude);
-        float pitchRate = (float) ((random(seed, 46L) * 2.0 - 1.0) * 0.11);
-        float yawRate = (float) ((random(seed, 47L) * 2.0 - 1.0) * 0.07);
-        return new Pose(initial.x(), initial.y(), initial.z(), initial.w(),
-                pitchRate, yawRate, rollRate);
-    }
-
     /**
      * Advances a free-tumbling pose by one tick. Accelerations are body-axis
      * angular accelerations in degrees per tick squared; damping and the speed
@@ -110,20 +93,29 @@ public final class ZeroGravityOrientation {
     }
 
     /**
-     * Optional player self-stabilizing mode: spring torques pull pitch and
-     * roll back toward upright while stronger damping bleeds off the spin.
-     * Yaw input is still passed through unchanged.
+     * Advances the player's controlled roll by one tick. {@code strafeInput} is
+     * positive for strafing left and negative for strafing right; while held it
+     * accelerates the roll toward the configured speed limit. With no input the
+     * angular velocity damps out, and when {@code autoLevel} is enabled a soft
+     * spring returns the body to an upright roll after the spin has stopped.
      */
-    public static Pose stepSelfStabilizing(Pose pose, double pitchAccel,
-                                           double yawAccel, double rollAccel,
-                                           double maxSpeed) {
-        Pose current = pose == null ? Pose.identity() : pose;
+    public static Pose stepPlayerRoll(Pose pose, double strafeInput, double damping,
+                                      double maxSpeed, boolean autoLevel) {
+        Pose current = normalized(pose);
         ZeroGravityTumble.Angles angles = euler(current);
-        return step(current,
-                pitchAccel - angles.pitch() * SELF_STABILIZE_SPRING,
-                yawAccel,
-                rollAccel - angles.roll() * SELF_STABILIZE_SPRING,
-                SELF_STABILIZE_DAMPING, maxSpeed);
+        Pose rollOnly = fromEuler(0.0F, 0.0F, angles.roll());
+        current = new Pose(rollOnly.x(), rollOnly.y(), rollOnly.z(), rollOnly.w(),
+                0.0F, 0.0F, current.wz());
+        double input = clamp(finiteOr(strafeInput, 0.0), -1.0, 1.0);
+        double d = clamp(finiteOr(damping, DEFAULT_DAMPING), MIN_DAMPING, 1.0);
+        double limit = clamp(finiteOr(maxSpeed, DEFAULT_MAX_SPEED_DEGREES_PER_TICK),
+                MIN_MAX_SPEED, MAX_RATE);
+        double accel = input * PLAYER_ROLL_ACCELERATION;
+        if (Math.abs(input) < 1.0E-4 && autoLevel) {
+            accel = clamp(-angles.roll() * PLAYER_ROLL_SPRING, -MAX_ACCEL, MAX_ACCEL);
+            d = Math.min(d, DEFAULT_DAMPING);
+        }
+        return step(current, 0.0, 0.0, accel, d, limit);
     }
 
     /**
@@ -290,15 +282,6 @@ public final class ZeroGravityOrientation {
 
     private static double finiteAccel(double value) {
         return Double.isFinite(value) ? clamp(value, -MAX_ACCEL, MAX_ACCEL) : 0.0;
-    }
-
-    private static double random(long seed, long salt) {
-        return ZeroGravityMobWander.pseudoRandom(
-                seed ^ (salt * 0x9E3779B97F4A7C15L));
-    }
-
-    private static double lerp(double from, double to, double t) {
-        return from + (to - from) * t;
     }
 
     private static float finiteOr(float value, float fallback) {

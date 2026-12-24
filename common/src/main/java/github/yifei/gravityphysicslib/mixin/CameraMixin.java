@@ -2,7 +2,6 @@ package github.yifei.gravityphysicslib.mixin;
 
 import github.yifei.gravityphysicslib.config.GravityConfig;
 import github.yifei.gravityphysicslib.internal.GravityManager;
-import github.yifei.gravityphysicslib.internal.ZeroGravityTumble;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -10,15 +9,24 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Quaternionf;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.UUID;
-
-/** Adds a visual camera roll for the local player while floating in zero gravity. */
+/**
+ * Optional, input-controlled camera banking in zero gravity. Mouse yaw and
+ * pitch always stay under the player's control; enabling this option only
+ * adds a small, smoothed roll toward the current strafe input.
+ */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
+    @Unique
+    private static final float gravityphysicslib$CAMERA_BANK_DEGREES = 12.0F;
+
+    @Unique
+    private float gravityphysicslib$cameraRoll;
+
     @Inject(
             method = "extractRenderState(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/DeltaTracker;)V",
             at = @At("TAIL")
@@ -30,29 +38,31 @@ public abstract class CameraMixin {
         Camera camera = (Camera) (Object) this;
         if (player == null || camera.entity() != player
                 || !GravityConfig.get().zeroGravityCameraRoll()) {
+            this.gravityphysicslib$cameraRoll = 0.0F;
             return;
         }
         if (!player.isAlive() || player.isNoGravity() || player.isSpectator()
                 || player.isPassenger() || player.isSleeping() || player.isFallFlying()
                 || player.getAbilities().flying || player.isInWater() || player.isInLava()
                 || !GravityManager.INSTANCE.isZeroGravity(player)) {
+            this.gravityphysicslib$cameraRoll = 0.0F;
             return;
         }
-        float roll;
-        ZeroGravityTumble.Angles posture = GravityManager.INSTANCE
-                .clientPostureAngles(player, player.getXRot());
-        if (posture != null) {
-            // Use the same extrapolated, frame-smoothed posture roll the
-            // third-person player model renders with, so the camera and model
-            // stay locked together instead of rolling independently.
-            roll = posture.roll();
-        } else {
-            UUID uuid = player.getUUID();
-            float age = player.tickCount
-                    + deltaTracker.getGameTimeDeltaPartialTick(true);
-            roll = ZeroGravityTumble.cameraRoll(
-                    uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(), age);
+        double strafe = 0.0;
+        if (player.input != null && player.input.keyPresses != null) {
+            strafe = (player.input.keyPresses.left() ? 1.0 : 0.0)
+                    - (player.input.keyPresses.right() ? 1.0 : 0.0);
         }
+        float target = (float) strafe * gravityphysicslib$CAMERA_BANK_DEGREES;
+        float deltaTicks = Math.max(0.0F,
+                Math.min(0.5F, deltaTracker.getRealtimeDeltaTicks()));
+        float alpha = (float) (1.0 - Math.exp(-deltaTicks * 0.35));
+        this.gravityphysicslib$cameraRoll +=
+                (target - this.gravityphysicslib$cameraRoll) * alpha;
+        if (Math.abs(this.gravityphysicslib$cameraRoll) < 0.01F) {
+            this.gravityphysicslib$cameraRoll = 0.0F;
+        }
+        float roll = this.gravityphysicslib$cameraRoll;
         if (!Float.isFinite(roll) || roll == 0.0F) {
             return;
         }

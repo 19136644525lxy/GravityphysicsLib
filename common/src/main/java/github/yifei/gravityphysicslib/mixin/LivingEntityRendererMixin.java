@@ -49,21 +49,24 @@ public abstract class LivingEntityRendererMixin {
         }
         tumble.gravityphysicslib$clearTumbleQuaternion();
         UUID uuid = entity.getUUID();
-        ZeroGravityTumble.Angles angles = null;
         if (entity instanceof Player) {
             ZeroGravityOrientation.Pose orientation = GravityManager.INSTANCE.clientOrientation(entity);
-            if (orientation != null) {
-                tumble.gravityphysicslib$setTumbleQuaternion(
-                        orientation.x(), orientation.y(), orientation.z(), orientation.w());
-                tumble.gravityphysicslib$setTumbleAngularVelocity(
-                        orientation.wx(), orientation.wy(), orientation.wz());
-                angles = ZeroGravityOrientation.euler(orientation);
-            }
+            float roll = orientation == null ? 0.0F
+                    : ZeroGravityOrientation.rollDegrees(orientation);
+            float rollRate = orientation == null ? 0.0F : orientation.wz();
+            // The body follows the player's look direction; only roll around
+            // the view axis is controlled by strafing. Vanilla has already
+            // applied Ry(180 - bodyRot), so applying Ry(-headRelativeYaw) and
+            // Rx(-viewPitch) here aligns the model with the camera direction.
+            ZeroGravityOrientation.Pose relative = ZeroGravityOrientation.fromEuler(
+                    -state.xRot, -state.yRot, roll);
+            tumble.gravityphysicslib$setTumbleQuaternion(
+                    relative.x(), relative.y(), relative.z(), relative.w());
+            tumble.gravityphysicslib$setTumbleAngularVelocity(0.0F, 0.0F, rollRate);
+            tumble.gravityphysicslib$setTumbleAngles(state.xRot, roll, 0.0F);
+            return;
         }
-        if (angles == null) {
-            angles = GravityManager.INSTANCE.clientPostureAngles(
-                    entity, entity instanceof Player ? state.xRot : 0.0F);
-        }
+        ZeroGravityTumble.Angles angles = GravityManager.INSTANCE.clientPostureAngles(entity);
         if (angles == null) {
             angles = ZeroGravityTumble.angles(
                     uuid.getMostSignificantBits(), uuid.getLeastSignificantBits(),

@@ -2,10 +2,7 @@ package github.yifei.gravityphysicslib.internal;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.UUID;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ZeroGravityOrientationTest {
@@ -14,65 +11,102 @@ class ZeroGravityOrientationTest {
             ZeroGravityOrientation.DEFAULT_MAX_SPEED_DEGREES_PER_TICK;
 
     @Test
-    void seededPlayerIsDeterministicNormalizedAndTumbling() {
-        UUID uuid = UUID.fromString("5dfd2f3e-9f0b-4c1a-8d37-0b5b6d8f2e11");
-        ZeroGravityOrientation.Pose first = ZeroGravityOrientation.seededPlayer(
-                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
-        ZeroGravityOrientation.Pose second = ZeroGravityOrientation.seededPlayer(
-                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
-        ZeroGravityOrientation.Pose other = ZeroGravityOrientation.seededPlayer(
-                1L, 2L);
-
-        assertEquals(first, second);
-        assertNotEquals(first, other);
-        assertEquals(1.0F, quaternionLength(first), 1.0E-5F);
-        float speed = ZeroGravityOrientation.angularSpeed(first);
-        assertTrue(speed >= 0.8F && speed <= 3.0F, "unexpected angular speed " + speed);
-        assertTrue(Math.abs(first.wz()) > Math.abs(first.wx()),
-                "initial tumble should be roll-dominant");
+    void playerStartsUprightWithoutIdleSpin() {
+        ZeroGravityOrientation.Pose pose = ZeroGravityOrientation.Pose.identity();
+        for (int tick = 0; tick < 200; tick++) {
+            pose = ZeroGravityOrientation.stepPlayerRoll(pose, 0.0,
+                    DAMPING, MAX_SPEED, true);
+        }
+        assertEquals(0.0F, ZeroGravityOrientation.rollDegrees(pose), 0.01F);
+        assertEquals(0.0F, ZeroGravityOrientation.angularSpeed(pose), 0.01F);
     }
 
     @Test
-    void freeStepCompletesFullRevolutionsAndStaysBounded() {
-        ZeroGravityOrientation.Pose pose =
-                new ZeroGravityOrientation.Pose(0.0F, 0.0F, 0.0F, 1.0F,
-                        0.0F, 0.0F, 3.0F);
-        // 3 degrees per tick: 30 ticks -> 90 degrees, 60 ticks -> 180 degrees.
-        for (int tick = 0; tick < 30; tick++) {
-            pose = ZeroGravityOrientation.step(pose, 0.0, 0.0, 0.0, 1.0, MAX_SPEED);
+    void strafeInputRollsThroughFullRevolutionsWithSpeedLimit() {
+        ZeroGravityOrientation.Pose pose = ZeroGravityOrientation.Pose.identity();
+        float previousRoll = 0.0F;
+        float travelled = 0.0F;
+        float maxSeenSpeed = 0.0F;
+        for (int tick = 0; tick < 180; tick++) {
+            pose = ZeroGravityOrientation.stepPlayerRoll(pose, 1.0,
+                    DAMPING, MAX_SPEED, true);
+            float roll = ZeroGravityOrientation.rollDegrees(pose);
+            travelled += ZeroGravityTumble.wrapDegrees(roll - previousRoll);
+            previousRoll = roll;
+            maxSeenSpeed = Math.max(maxSeenSpeed,
+                    ZeroGravityOrientation.angularSpeed(pose));
         }
-        assertEquals(90.0F, ZeroGravityOrientation.rollDegrees(pose), 0.05F);
-        for (int tick = 0; tick < 30; tick++) {
-            pose = ZeroGravityOrientation.step(pose, 0.0, 0.0, 0.0, 1.0, MAX_SPEED);
-        }
-        assertEquals(180.0F, Math.abs(ZeroGravityOrientation.rollDegrees(pose)), 0.05F);
-        for (int tick = 0; tick < 60; tick++) {
-            pose = ZeroGravityOrientation.step(pose, 0.0, 0.0, 0.0, 1.0, MAX_SPEED);
-        }
-        assertEquals(0.0F, Math.abs(ZeroGravityOrientation.rollDegrees(pose)), 0.05F);
+        assertTrue(travelled > 360.0F, "expected a full revolution, got " + travelled);
+        assertTrue(maxSeenSpeed <= MAX_SPEED + 0.01F,
+                "speed limit exceeded: " + maxSeenSpeed);
         assertEquals(1.0F, quaternionLength(pose), 1.0E-5F);
+    }
 
-        ZeroGravityOrientation.Pose damped = pose;
-        double speedBefore = ZeroGravityOrientation.angularSpeed(damped);
-        for (int tick = 0; tick < 100; tick++) {
-            damped = ZeroGravityOrientation.step(damped, 0.0, 0.0, 0.0, 0.99, MAX_SPEED);
+    @Test
+    void releasingInputDampsAndStopsWithoutAutoLevel() {
+        ZeroGravityOrientation.Pose pose = ZeroGravityOrientation.Pose.identity();
+        for (int tick = 0; tick < 20; tick++) {
+            pose = ZeroGravityOrientation.stepPlayerRoll(pose, 1.0,
+                    DAMPING, MAX_SPEED, false);
         }
-        assertTrue(ZeroGravityOrientation.angularSpeed(damped) < speedBefore);
-        assertTrue(ZeroGravityOrientation.angularSpeed(damped)
-                <= MAX_SPEED + 0.01F);
+        assertTrue(Math.abs(ZeroGravityOrientation.rollDegrees(pose)) > 5.0F);
+        for (int tick = 0; tick < 100; tick++) {
+            pose = ZeroGravityOrientation.stepPlayerRoll(pose, 0.0,
+                    DAMPING, MAX_SPEED, false);
+        }
+        float heldRoll = ZeroGravityOrientation.rollDegrees(pose);
+        assertTrue(Math.abs(heldRoll) > 5.0F);
+        assertTrue(ZeroGravityOrientation.angularSpeed(pose) < 0.05F);
+        for (int tick = 0; tick < 100; tick++) {
+            pose = ZeroGravityOrientation.stepPlayerRoll(pose, 0.0,
+                    DAMPING, MAX_SPEED, false);
+        }
+        assertEquals(heldRoll, ZeroGravityOrientation.rollDegrees(pose), 1.0F);
+    }
 
-        ZeroGravityOrientation.Pose fast =
-                new ZeroGravityOrientation.Pose(0.0F, 0.0F, 0.0F, 1.0F,
-                        0.0F, 0.0F, 20.0F);
-        fast = ZeroGravityOrientation.step(fast, 0.0, 0.0, 0.0, 1.0, 4.5);
-        assertEquals(4.5F, ZeroGravityOrientation.angularSpeed(fast), 0.01F);
+    @Test
+    void autoLevelReturnsPlayerUprightAfterRelease() {
+        ZeroGravityOrientation.Pose pose = ZeroGravityOrientation.Pose.identity();
+        for (int tick = 0; tick < 30; tick++) {
+            pose = ZeroGravityOrientation.stepPlayerRoll(pose, 1.0,
+                    DAMPING, MAX_SPEED, true);
+        }
+        for (int tick = 0; tick < 400; tick++) {
+            pose = ZeroGravityOrientation.stepPlayerRoll(pose, 0.0,
+                    DAMPING, MAX_SPEED, true);
+        }
+        assertTrue(Math.abs(ZeroGravityOrientation.rollDegrees(pose)) < 1.0F);
+        assertTrue(ZeroGravityOrientation.angularSpeed(pose) < 0.05F);
+        assertEquals(1.0F, quaternionLength(pose), 1.0E-5F);
+    }
+
+    @Test
+    void playerRollIgnoresLegacyPitchAndYawAndClampsInput() {
+        ZeroGravityOrientation.Pose pose =
+                ZeroGravityOrientation.fromEuler(20.0F, 30.0F, 40.0F);
+        ZeroGravityOrientation.Pose kept = ZeroGravityOrientation.stepPlayerRoll(
+                pose, 0.0, 1.0, 3.0, false);
+        ZeroGravityTumble.Angles angles = ZeroGravityOrientation.euler(kept);
+        assertEquals(0.0F, angles.pitch(), 0.05F);
+        assertEquals(0.0F, angles.yaw(), 0.05F);
+        assertEquals(40.0F, angles.roll(), 0.05F);
+
+        ZeroGravityOrientation.Pose huge = ZeroGravityOrientation.stepPlayerRoll(
+                ZeroGravityOrientation.Pose.identity(), 1.0E9, DAMPING, MAX_SPEED, true);
+        ZeroGravityOrientation.Pose one = ZeroGravityOrientation.stepPlayerRoll(
+                ZeroGravityOrientation.Pose.identity(), 1.0, DAMPING, MAX_SPEED, true);
+        assertPoseClose(one, huge, 1.0E-4F);
+
+        ZeroGravityOrientation.Pose nan = ZeroGravityOrientation.stepPlayerRoll(
+                ZeroGravityOrientation.Pose.identity(), Double.NaN, DAMPING, MAX_SPEED, true);
+        assertEquals(0.0F, ZeroGravityOrientation.angularSpeed(nan), 1.0E-4F);
     }
 
     @Test
     void extrapolateMatchesIdleStepAndIsBounded() {
-        UUID uuid = UUID.fromString("5dfd2f3e-9f0b-4c1a-8d37-0b5b6d8f2e11");
-        ZeroGravityOrientation.Pose pose = ZeroGravityOrientation.seededPlayer(
-                uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
+        ZeroGravityOrientation.Pose pose =
+                new ZeroGravityOrientation.Pose(0.0F, 0.0F, 0.0F, 1.0F,
+                        0.0F, 0.0F, 2.0F);
         ZeroGravityOrientation.Pose stepped =
                 ZeroGravityOrientation.step(pose, 0.0, 0.0, 0.0, DAMPING, MAX_SPEED);
         ZeroGravityOrientation.Pose extrapolated =
@@ -103,19 +137,6 @@ class ZeroGravityOrientationTest {
         ZeroGravityOrientation.Pose wrapped =
                 ZeroGravityOrientation.fromEuler(0.0F, 0.0F, 350.0F);
         assertEquals(-10.0F, ZeroGravityOrientation.rollDegrees(wrapped), 0.05F);
-    }
-
-    @Test
-    void optionalSelfStabilizationReturnsUpright() {
-        ZeroGravityOrientation.Pose pose =
-                ZeroGravityOrientation.fromEuler(0.0F, 0.0F, 80.0F);
-        for (int tick = 0; tick < 600; tick++) {
-            pose = ZeroGravityOrientation.stepSelfStabilizing(
-                    pose, 0.0, 0.0, 0.0, MAX_SPEED);
-        }
-        assertTrue(Math.abs(ZeroGravityOrientation.rollDegrees(pose)) < 5.0F);
-        assertTrue(ZeroGravityOrientation.angularSpeed(pose) < 0.2F);
-        assertEquals(1.0F, quaternionLength(pose), 1.0E-5F);
     }
 
     private static float quaternionLength(ZeroGravityOrientation.Pose pose) {

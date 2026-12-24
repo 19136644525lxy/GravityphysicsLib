@@ -121,7 +121,7 @@ public final class GravityConfigScreen extends Screen {
         y += sliderStep;
         this.addRenderableWidget(new ValueSlider(x, y, width, sliderHeight,
                 "gravityphysicslib.config.spin_damping", this.data.zeroGravitySpinDamping,
-                0.95, 1.0, "%.3f",
+                0.5, 1.0, "%.3f",
                 value -> this.data.zeroGravitySpinDamping = value));
         y += sliderStep;
         this.addRenderableWidget(new ValueSlider(x, y, width, sliderHeight,

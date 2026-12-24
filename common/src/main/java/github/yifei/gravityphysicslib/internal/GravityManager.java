@@ -1149,9 +1149,10 @@ public final class GravityManager implements GravityService {
     }
 
     /**
-     * Players keep their vanilla look/facing; the modeled body receives its own
-     * angular state driven by strafing and vertical input. Called from the
-     * server-side travel hook so it also runs when no thrust is requested.
+     * Players keep their vanilla look/facing; the modeled body follows that
+     * look while strafing controls a separate roll around the view axis. Called
+     * from the server-side travel hook so it also runs when no thrust is
+     * requested.
      */
     private void updatePlayerPosture(Player player) {
         if (player.level().isClientSide()) {
@@ -1166,19 +1167,22 @@ public final class GravityManager implements GravityService {
         ZeroGravityOrientation.Pose previous = playerPoses.get(uuid);
         ZeroGravityOrientation.Pose pose = previous != null
                 ? previous
-                : ZeroGravityOrientation.seededPlayer(uuid.getMostSignificantBits(),
-                        uuid.getLeastSignificantBits());
-        // Small body-axis torques let a player steer their tumble without
-        // overriding the free angular momentum of the rigid body.
-        double inputPitch = ((player.isJumping() ? 1.0 : 0.0)
-                - (player.isShiftKeyDown() ? 1.0 : 0.0)) * 0.012;
-        double inputRoll = -player.xxa * 0.018;
-        double maxSpeed = settings.zeroGravitySpinMaxSpeed();
-        ZeroGravityOrientation.Pose next = settings.zeroGravityPlayerSelfStabilize()
-                ? ZeroGravityOrientation.stepSelfStabilizing(
-                        pose, inputPitch, 0.0, inputRoll, maxSpeed)
-                : ZeroGravityOrientation.step(pose, inputPitch, 0.0, inputRoll,
-                        settings.zeroGravitySpinDamping(), maxSpeed);
+                : ZeroGravityOrientation.Pose.identity();
+        double rollInput = 0.0;
+        if (player instanceof ServerPlayer serverPlayer) {
+            var input = serverPlayer.getLastClientInput();
+            if (input != null) {
+                rollInput = (input.left() ? 1.0 : 0.0) - (input.right() ? 1.0 : 0.0);
+            }
+        } else if (player.xxa > 0.0F) {
+            rollInput = 1.0;
+        } else if (player.xxa < 0.0F) {
+            rollInput = -1.0;
+        }
+        ZeroGravityOrientation.Pose next = ZeroGravityOrientation.stepPlayerRoll(
+                pose, rollInput, settings.zeroGravitySpinDamping(),
+                settings.zeroGravitySpinMaxSpeed(),
+                settings.zeroGravityPlayerSelfStabilize());
         playerPoses.put(uuid, next);
     }
 
@@ -1328,8 +1332,8 @@ public final class GravityManager implements GravityService {
                         (System.nanoTime() - gravity.syncedAtNanos()) / 50_000_000.0));
         ZeroGravityOrientation.Pose predicted = ZeroGravityOrientation.extrapolate(
                 synced, (float) elapsedTicks,
-                ZeroGravityOrientation.DEFAULT_DAMPING,
-                ZeroGravityOrientation.DEFAULT_MAX_SPEED_DEGREES_PER_TICK);
+                GravityConfig.get().zeroGravitySpinDamping(),
+                GravityConfig.get().zeroGravitySpinMaxSpeed());
         UUID uuid = entity.getUUID();
         long now = System.nanoTime();
         RenderPose previous = renderPoses.get(uuid);
