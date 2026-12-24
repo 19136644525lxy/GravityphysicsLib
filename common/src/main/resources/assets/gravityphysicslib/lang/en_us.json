@@ -57,6 +57,7 @@
   "gravityphysicslib.config.title": "GravityPhysicsLib Settings",
   "gravityphysicslib.config.tumbling": "Zero-gravity tumbling",
   "gravityphysicslib.config.camera_roll": "First-person camera banking",
+  "gravityphysicslib.config.unlimited_look": "Unlock vertical look (0g)",
   "gravityphysicslib.config.camera_roll_warning": "Adds a small bank while strafing with A/D; may cause motion sickness, enable with caution if you are prone to dizziness.",
   "gravityphysicslib.config.mob_wander": "Zero-gravity mob drifting",
   "gravityphysicslib.config.mob_aggro": "Hostile mobs seek targets",

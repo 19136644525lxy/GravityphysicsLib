@@ -1034,6 +1034,17 @@ public final class GravityManager implements GravityService {
         return isZeroGravity(entity);
     }
 
+    /**
+     * Whether this player may look past the vanilla [-90, 90] pitch limit.
+     * Requires the zero-gravity free-look option and the same eligibility as
+     * zero-gravity posture (alive, actually in zero gravity, not a passenger,
+     * sleeping, in water/lava, gliding, or flying in creative).
+     */
+    public boolean canUseFreeLook(Player player) {
+        return GravityConfig.get().zeroGravityUnlimitedLook()
+                && isPostureEligible(player);
+    }
+
     private LivingEntity tryAcquireAggro(Mob mob, GravityConfig.Settings settings) {
         if (!(mob instanceof Enemy) || !(mob.level() instanceof ServerLevel level)) {
             return null;

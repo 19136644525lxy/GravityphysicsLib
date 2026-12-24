@@ -56,6 +56,7 @@ class GravityConfigTest {
         assertTrue(settings.zeroGravityPlayerSelfStabilize());
         assertEquals(0.85, settings.zeroGravitySpinDamping());
         assertEquals(3.0, settings.zeroGravitySpinMaxSpeed());
+        assertTrue(settings.zeroGravityUnlimitedLook());
     }
 
     @Test
@@ -64,7 +65,7 @@ class GravityConfigTest {
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
                 {
-                  "configVersion": 3,
+                  "configVersion": 4,
                   "defaultFactor": 999.0,
                   "dragMode": "bogus",
                   "jumpMode": "constant_height",
@@ -84,7 +85,8 @@ class GravityConfigTest {
                   "zeroGravityMobPathfinding": false,
                   "zeroGravityPlayerSelfStabilize": true,
                   "zeroGravitySpinDamping": 0.1,
-                  "zeroGravitySpinMaxSpeed": 999.0
+                  "zeroGravitySpinMaxSpeed": 999.0,
+                  "zeroGravityUnlimitedLook": false
                 }
                 """);
 
@@ -111,6 +113,7 @@ class GravityConfigTest {
         assertTrue(settings.zeroGravityPlayerSelfStabilize());
         assertEquals(0.5, settings.zeroGravitySpinDamping());
         assertEquals(10.0, settings.zeroGravitySpinMaxSpeed());
+        assertFalse(settings.zeroGravityUnlimitedLook());
     }
 
     @Test
@@ -144,8 +147,9 @@ class GravityConfigTest {
         assertTrue(GravityConfig.get().zeroGravityPlayerSelfStabilize());
         assertEquals(0.85, GravityConfig.get().zeroGravitySpinDamping());
         assertEquals(3.0, GravityConfig.get().zeroGravitySpinMaxSpeed());
+        assertTrue(GravityConfig.get().zeroGravityUnlimitedLook());
         String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
-        assertTrue(saved.contains("\"configVersion\": 3"));
+        assertTrue(saved.contains("\"configVersion\": 4"));
     }
 
     @Test
@@ -168,8 +172,29 @@ class GravityConfigTest {
         assertTrue(GravityConfig.get().zeroGravityPlayerSelfStabilize());
         assertEquals(0.85, GravityConfig.get().zeroGravitySpinDamping());
         assertEquals(3.0, GravityConfig.get().zeroGravitySpinMaxSpeed());
+        assertTrue(GravityConfig.get().zeroGravityUnlimitedLook());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
-                .contains("\"configVersion\": 3"));
+                .contains("\"configVersion\": 4"));
+    }
+
+    @Test
+    void versionThreeConfigMigratesUnlimitedLookOn() throws IOException {
+        Path configDir = tempDir.resolve("version-three");
+        Files.createDirectories(configDir);
+        Files.writeString(configDir.resolve("gravityphysicslib.json"), """
+                {
+                  "configVersion": 3,
+                  "zeroGravityCameraRoll": true,
+                  "zeroGravityUnlimitedLook": false
+                }
+                """);
+
+        GravityConfig.load(configDir);
+
+        assertTrue(GravityConfig.get().zeroGravityCameraRoll());
+        assertTrue(GravityConfig.get().zeroGravityUnlimitedLook());
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"configVersion\": 4"));
     }
 
     @Test
@@ -233,7 +258,7 @@ class GravityConfigTest {
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
                 {
-                  "configVersion": 3,
+                  "configVersion": 4,
                   "presets": {
                     "moon": {
                       "factor": 0.2
@@ -252,6 +277,7 @@ class GravityConfigTest {
         copy.zeroGravityPlayerSelfStabilize = true;
         copy.zeroGravitySpinDamping = 0.99;
         copy.zeroGravitySpinMaxSpeed = 3.5;
+        copy.zeroGravityUnlimitedLook = false;
         copy.presets.clear();
         // The stored snapshot and live presets are untouched until applyData.
         assertEquals(0.2, GravityConfig.customPresets().get("moon").factor());
@@ -266,14 +292,16 @@ class GravityConfigTest {
         assertTrue(applied.zeroGravityPlayerSelfStabilize());
         assertEquals(0.99, applied.zeroGravitySpinDamping());
         assertEquals(3.5, applied.zeroGravitySpinMaxSpeed());
+        assertFalse(applied.zeroGravityUnlimitedLook());
         assertTrue(GravityConfig.customPresets().isEmpty());
         String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
-        assertTrue(saved.contains("\"configVersion\": 3"));
+        assertTrue(saved.contains("\"configVersion\": 4"));
         assertTrue(saved.contains("\"zeroGravityTumbling\": false"));
         assertTrue(saved.contains("\"zeroGravityCameraRoll\": true"));
         assertTrue(saved.contains("\"zeroGravityMobAggroRange\": 48.0"));
         assertTrue(saved.contains("\"zeroGravityPlayerSelfStabilize\": true"));
         assertTrue(saved.contains("\"zeroGravitySpinDamping\": 0.99"));
+        assertTrue(saved.contains("\"zeroGravityUnlimitedLook\": false"));
 
         // Mutating the caller's data or a later copy must not leak into stored state.
         copy.zeroGravityTumbling = true;

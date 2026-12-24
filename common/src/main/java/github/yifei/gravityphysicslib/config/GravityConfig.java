@@ -48,7 +48,8 @@ public final class GravityConfig {
             boolean zeroGravityMobPathfinding,
             boolean zeroGravityPlayerSelfStabilize,
             double zeroGravitySpinDamping,
-            double zeroGravitySpinMaxSpeed
+            double zeroGravitySpinMaxSpeed,
+            boolean zeroGravityUnlimitedLook
     ) {
         /** Backwards-compatible constructor without the planning/aggro/camera options. */
         public Settings(boolean autoActivateForDependents,
@@ -71,7 +72,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, zeroGravityMobWander, zeroGravityTumbling,
-                    false, true, 24.0, true, true, 0.85, 3.0);
+                    false, true, 24.0, true, true, 0.85, 3.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -94,7 +95,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, zeroGravityMobWander, true,
-                    false, true, 24.0, true, true, 0.85, 3.0);
+                    false, true, 24.0, true, true, 0.85, 3.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -116,7 +117,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, true, true,
-                    false, true, 24.0, true, true, 0.85, 3.0);
+                    false, true, 24.0, true, true, 0.85, 3.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -135,7 +136,7 @@ public final class GravityConfig {
             this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05, true, true,
-                    false, true, 24.0, true, true, 0.85, 3.0);
+                    false, true, 24.0, true, true, 0.85, 3.0, true);
         }
     }
 
@@ -173,12 +174,13 @@ public final class GravityConfig {
         public boolean zeroGravityPlayerSelfStabilize = true;
         public double zeroGravitySpinDamping = 0.85;
         public double zeroGravitySpinMaxSpeed = 3.0;
+        public boolean zeroGravityUnlimitedLook = true;
         public Map<String, PresetData> presets = new LinkedHashMap<>();
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger("gravityphysicslib");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final int CONFIG_VERSION = 3;
+    private static final int CONFIG_VERSION = 4;
     private static volatile Settings settings = fromData(new Data());
     private static volatile Map<String, GravityState> customPresets = Map.of();
     private static volatile Data lastData = copyDataInternal(new Data());
@@ -216,6 +218,9 @@ public final class GravityConfig {
                 data.zeroGravityPlayerSelfStabilize = true;
                 data.zeroGravitySpinDamping = 0.85;
                 data.zeroGravitySpinMaxSpeed = 3.0;
+            }
+            if (data.configVersion == null || data.configVersion < 4) {
+                data.zeroGravityUnlimitedLook = true;
             }
             data.configVersion = CONFIG_VERSION;
         }
@@ -285,6 +290,7 @@ public final class GravityConfig {
         target.zeroGravityPlayerSelfStabilize = source.zeroGravityPlayerSelfStabilize;
         target.zeroGravitySpinDamping = source.zeroGravitySpinDamping;
         target.zeroGravitySpinMaxSpeed = source.zeroGravitySpinMaxSpeed;
+        target.zeroGravityUnlimitedLook = source.zeroGravityUnlimitedLook;
         target.presets = new LinkedHashMap<>();
         if (source.presets != null) {
             for (Map.Entry<String, PresetData> entry : source.presets.entrySet()) {
@@ -350,7 +356,8 @@ public final class GravityConfig {
                 data.zeroGravityMobPathfinding,
                 data.zeroGravityPlayerSelfStabilize,
                 spinDamping,
-                spinMaxSpeed
+                spinMaxSpeed,
+                data.zeroGravityUnlimitedLook
         );
     }
 

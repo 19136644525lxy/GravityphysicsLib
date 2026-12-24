@@ -93,6 +93,16 @@ public final class GravityConfigScreen extends Screen {
                 .build());
         y += rowHeight;
 
+        this.addRenderableWidget(Checkbox.builder(
+                        Component.translatable("gravityphysicslib.config.unlimited_look"), this.font)
+                .pos(x, y)
+                .maxWidth(width)
+                .selected(this.data.zeroGravityUnlimitedLook)
+                .onValueChange((checkbox, selected) ->
+                        this.data.zeroGravityUnlimitedLook = selected)
+                .build());
+        y += rowHeight;
+
         Component cameraRollWarning = Component.translatable(
                 "gravityphysicslib.config.camera_roll_warning");
         int warningLines = Math.max(1,
