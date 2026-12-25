@@ -231,6 +231,19 @@ public final class GravityWorldData extends SavedData {
         public ShuffleData withTicksRemaining(int ticksRemaining) {
             return new ShuffleData(running, paused, intervalSeconds, ticksRemaining, currentPreset);
         }
+
+        /**
+         * Changes the switch interval and restarts the countdown from the new
+         * interval. The paused flag and current preset are preserved.
+         */
+        public ShuffleData withIntervalSeconds(int intervalSeconds) {
+            if (!running) {
+                return this;
+            }
+            int interval = GravityShuffle.clampInterval(intervalSeconds);
+            return new ShuffleData(running, paused, interval,
+                    GravityShuffle.ticksForSeconds(interval), currentPreset);
+        }
     }
 
     // NBT compound keys must be strings, so the runtime integer priority keys

@@ -507,12 +507,13 @@ gravity.setEntityState(entity, moon, 20);
 /gravityphysicslib reload
 /gravityphysicslib shuffle start 300
 /gravityphysicslib shuffle status
+/gravityphysicslib shuffle interval 120
 /gravityphysicslib shuffle pause
 /gravityphysicslib shuffle resume
 /gravityphysicslib shuffle stop
 ```
 
-命令与 API 共用同一服务端状态，通过命令设置的状态可以立刻在 API 中读到。随机重力小游戏以全局默认层写入/轮流切换预设（默认 300 秒，范围 1–86400 秒），暂停冻结倒计时，关闭会立即把全局默认恢复为 `GravityPresets.EARTH`；它不会覆盖维度默认、实体级状态、区域或 `GravityProvider` 的更高优先级。小游戏状态保存在 `GravityWorldData` 中并随存档恢复；显示名和颜色由语言文件、`GravityPresetDisplay` 提供，聊天广播使用 `PlayerList.broadcastSystemMessage` 发送给所有在线玩家；启动与每次切换还会通过 `ClientboundSetTitlesAnimationPacket`/`ClientboundSetTitleTextPacket` 在标题栏只显示本地化的彩色预设名。
+命令与 API 共用同一服务端状态，通过命令设置的状态可以立刻在 API 中读到。随机重力小游戏以全局默认层写入/轮流切换预设（默认 300 秒，范围 1–86400 秒），暂停冻结倒计时，关闭会立即把全局默认恢复为 `GravityPresets.EARTH`；它不会覆盖维度默认、实体级状态、区域或 `GravityProvider` 的更高优先级。运行中可通过 `shuffle interval <seconds>`（别名 `time`）修改间隔，当前预设保持不变、下一次切换倒计时重置为新区间，暂停状态会保留。小游戏状态保存在 `GravityWorldData` 中并随存档恢复；显示名和颜色由语言文件、`GravityPresetDisplay` 提供，聊天广播使用 `PlayerList.broadcastSystemMessage` 发送给所有在线玩家；启动与每次切换还会通过 `ClientboundSetTitlesAnimationPacket`/`ClientboundSetTitleTextPacket` 在标题栏只显示本地化的彩色预设名。
 
 ## 14. 客户端限制与已知限制
 

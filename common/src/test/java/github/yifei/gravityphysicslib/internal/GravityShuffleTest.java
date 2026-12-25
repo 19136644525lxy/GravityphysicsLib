@@ -101,4 +101,30 @@ class GravityShuffleTest {
                 GravityPresetDisplay.color("my_planet"));
         assertEquals(GravityPresetDisplay.FALLBACK_COLOR, GravityPresetDisplay.color(""));
     }
+
+    @Test
+    void changingIntervalRestartsCountdownAndPreservesPause() {
+        GravityWorldData.ShuffleData running =
+                new GravityWorldData.ShuffleData(true, false, 300, 1200, "moon");
+        GravityWorldData.ShuffleData changed = running.withIntervalSeconds(45);
+        assertEquals(45, changed.intervalSeconds());
+        assertEquals(900, changed.ticksRemaining());
+        assertEquals("moon", changed.currentPreset());
+        assertTrue(changed.running());
+        assertFalse(changed.paused());
+
+        GravityWorldData.ShuffleData paused =
+                new GravityWorldData.ShuffleData(true, true, 300, 500, "mars");
+        GravityWorldData.ShuffleData pausedChanged = paused.withIntervalSeconds(999999);
+        assertEquals(86400, pausedChanged.intervalSeconds());
+        assertEquals(86400 * 20, pausedChanged.ticksRemaining());
+        assertEquals("mars", pausedChanged.currentPreset());
+        assertTrue(pausedChanged.paused());
+
+        GravityWorldData.ShuffleData stopped =
+                GravityWorldData.ShuffleData.stopped().withIntervalSeconds(60);
+        assertFalse(stopped.running());
+        assertEquals(300, stopped.intervalSeconds());
+        assertEquals(0, stopped.ticksRemaining());
+    }
 }

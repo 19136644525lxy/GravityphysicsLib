@@ -78,10 +78,35 @@ public final class GravityShuffleMessages {
                 .withStyle(style -> style.withColor(COLOR_GOLD));
     }
 
-    public static Component alreadyRunning(String presetId, int remainingSeconds) {
-        return Component.translatable("gravityphysicslib.command.shuffle.already_running",
+    public static Component alreadyRunning(String presetId, int remainingSeconds, boolean paused) {
+        return Component.translatable(paused
+                        ? "gravityphysicslib.command.shuffle.already_running_paused"
+                        : "gravityphysicslib.command.shuffle.already_running",
                         GravityPresetDisplay.name(presetId),
                         remainingSeconds)
+                .withStyle(style -> style.withColor(COLOR_AMBER));
+    }
+
+    public static Component intervalChanged(int intervalSeconds, int remainingSeconds) {
+        return Component.translatable("gravityphysicslib.command.shuffle.interval_changed",
+                        intervalSeconds, remainingSeconds)
+                .withStyle(style -> style.withColor(COLOR_GREEN));
+    }
+
+    public static Component intervalChangedPaused(int intervalSeconds, int remainingSeconds) {
+        return Component.translatable("gravityphysicslib.command.shuffle.interval_changed_paused",
+                        intervalSeconds, remainingSeconds)
+                .withStyle(style -> style.withColor(COLOR_AMBER));
+    }
+
+    public static Component intervalUnchanged(int intervalSeconds) {
+        return Component.translatable("gravityphysicslib.command.shuffle.interval_unchanged",
+                        intervalSeconds)
+                .withStyle(style -> style.withColor(COLOR_AMBER));
+    }
+
+    public static Component noPresets() {
+        return Component.translatable("gravityphysicslib.command.shuffle.no_presets")
                 .withStyle(style -> style.withColor(COLOR_AMBER));
     }
 

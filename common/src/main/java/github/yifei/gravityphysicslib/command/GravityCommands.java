@@ -259,11 +259,22 @@ public final class GravityCommands {
                 .then(Commands.literal("stop")
                         .executes(GravityCommands::shuffleStop))
                 .then(Commands.literal("status")
-                        .executes(GravityCommands::shuffleStatus));
+                        .executes(GravityCommands::shuffleStatus))
+                .then(shuffleIntervalLiteral("interval"))
+                .then(shuffleIntervalLiteral("time"));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> shuffleIntervalLiteral(String name) {
+        return Commands.literal(name)
+                .then(Commands.argument("seconds",
+                                IntegerArgument.integer(GravityShuffle.MIN_INTERVAL_SECONDS,
+                                        GravityShuffle.MAX_INTERVAL_SECONDS))
+                        .executes(context -> shuffleInterval(context,
+                                IntegerArgument.getInteger(context, "seconds"))));
     }
 
     private static boolean shuffleEnabled(CommandSourceStack source) {
-        if (GravityManager.INSTANCE.isActive(source.getLevel())) {
+        if (GravityManager.INSTANCE.isActive(source.getServer())) {
             return true;
         }
         source.sendSuccess(GravityShuffleMessages::notActive, false);
@@ -287,13 +298,14 @@ public final class GravityCommands {
         if (current.running()) {
             source.sendSuccess(() -> GravityShuffleMessages.alreadyRunning(
                     current.currentPreset(),
-                    GravityShuffle.remainingSeconds(current.ticksRemaining())), false);
+                    GravityShuffle.remainingSeconds(current.ticksRemaining()),
+                    current.paused()), false);
             return 0;
         }
         int interval = GravityShuffle.clampInterval(seconds);
         GravityState selected = GravityManager.INSTANCE.startShuffle(source.getServer(), interval);
         if (selected == null) {
-            source.sendSuccess(GravityShuffleMessages::notRunning, false);
+            source.sendSuccess(GravityShuffleMessages::noPresets, false);
             return 0;
         }
         broadcastShuffle(source, GravityShuffleMessages.started(selected, interval));
@@ -374,6 +386,35 @@ public final class GravityCommands {
                 : GravityShuffleMessages.statusRunning(state.currentPreset(),
                         state.intervalSeconds(), remaining);
         source.sendSuccess(() -> message, false);
+        return 1;
+    }
+
+    private static int shuffleInterval(CommandContext<CommandSourceStack> context, int seconds) {
+        CommandSourceStack source = context.getSource();
+        if (!shuffleEnabled(source)) {
+            return 0;
+        }
+        GravityWorldData.ShuffleData state =
+                GravityManager.INSTANCE.getShuffleState(source.getServer());
+        if (!state.running()) {
+            source.sendSuccess(GravityShuffleMessages::notRunning, false);
+            return 0;
+        }
+        int interval = GravityShuffle.clampInterval(seconds);
+        if (state.intervalSeconds() == interval) {
+            source.sendSuccess(() -> GravityShuffleMessages.intervalUnchanged(interval), false);
+            return 0;
+        }
+        if (!GravityManager.INSTANCE.setShuffleInterval(source.getServer(), interval)) {
+            source.sendSuccess(GravityShuffleMessages::notRunning, false);
+            return 0;
+        }
+        int remaining = GravityShuffle.remainingSeconds(
+                GravityManager.INSTANCE.getShuffleState(source.getServer()).ticksRemaining());
+        Component message = state.paused()
+                ? GravityShuffleMessages.intervalChangedPaused(interval, remaining)
+                : GravityShuffleMessages.intervalChanged(interval, remaining);
+        broadcastShuffle(source, message);
         return 1;
     }
 

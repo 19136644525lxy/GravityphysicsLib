@@ -126,7 +126,12 @@ public final class GravityManager implements GravityService {
         if (!(level instanceof ServerLevel serverLevel)) {
             return false;
         }
-        return data(serverLevel.getServer()).isActive();
+        return isActive(serverLevel.getServer());
+    }
+
+    /** Server-wide activation flag, independent of the command source's dimension. */
+    public boolean isActive(MinecraftServer server) {
+        return data(server).isActive();
     }
 
     @Override
@@ -486,6 +491,25 @@ public final class GravityManager implements GravityService {
             return false;
         }
         data.setShuffle(state.withPaused(false));
+        return true;
+    }
+
+    /**
+     * Changes the interval of a running game and restarts the countdown from
+     * the new interval. A paused game stays paused. Returns {@code false} when
+     * the game is not running or the interval is unchanged.
+     */
+    public boolean setShuffleInterval(MinecraftServer server, int intervalSeconds) {
+        GravityWorldData data = data(server);
+        GravityWorldData.ShuffleData state = data.getShuffle();
+        if (!state.running()) {
+            return false;
+        }
+        int interval = GravityShuffle.clampInterval(intervalSeconds);
+        if (state.intervalSeconds() == interval) {
+            return false;
+        }
+        data.setShuffle(state.withIntervalSeconds(interval));
         return true;
     }
 

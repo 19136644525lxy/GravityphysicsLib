@@ -35,6 +35,7 @@
 | `/gravityphysicslib shuffle resume` | 从暂停处继续倒计时 |
 | `/gravityphysicslib shuffle stop` | 关闭小游戏并立即恢复地球重力 |
 | `/gravityphysicslib shuffle status` | 查看小游戏运行/暂停状态、当前预设、间隔与剩余时间 |
+| `/gravityphysicslib shuffle interval <seconds>` | 修改运行中小游戏的切换间隔（别名 `time`），下一次切换倒计时重置为新区间；暂停时保持暂停 |
 
 所有 `preset <name>` 的 `name` 都支持 Tab 补全，候选来自内置预设以及 `config/gravityphysicslib.json` 中定义的 `presets`，执行 `/gravityphysicslib reload` 后补全列表会同步更新。`zone remove <id>` 会补全当前维度已有的区域 id。
 
@@ -107,6 +108,7 @@
 /gravityphysicslib shuffle start
 /gravityphysicslib shuffle start 120
 /gravityphysicslib shuffle status
+/gravityphysicslib shuffle interval 60
 /gravityphysicslib shuffle pause
 /gravityphysicslib shuffle resume
 /gravityphysicslib shuffle stop
@@ -121,6 +123,7 @@
 - 每次启动和切换都会向所有在线玩家广播当前预设名与加速度；预设名使用可翻译文本，每位玩家按自己的客户端语言显示中文或英文；自定义预设没有翻译时回退显示其英文 id（颜色使用默认粉色）。
 - 每次启动和切换时，还会在所有在线玩家的屏幕标题栏只显示当前预设的彩色名称（淡入 10 tick、停留 70 tick、淡出 20 tick）；标题栏不显示加速度、间隔或其他文字，同样按各客户端语言显示。
 - `pause` 只冻结倒计时，不会切换下一个预设，也不会改变当前重力；`resume` 从暂停前的剩余时间继续。暂停期间 `status` 会明确显示已暂停状态。
+- `interval <seconds>`（别名 `time <seconds>`）可随时修改当前小游戏的切换间隔，范围 1–86400 秒；修改后当前预设不变，下一次切换倒计时重置为新间隔。游戏处于暂停状态时修改间隔会保持暂停，恢复后按新间隔的完整倒计时继续。未运行时会提示先启动小游戏；间隔未变化时会提示当前间隔。启动时若游戏已在运行，会区分为运行中或已暂停并显示剩余时间。
 - `stop` 会清除小游戏状态并立即把**全局默认重力**设为地球（`earth`）；不会清除维度默认、实体状态、重力区域或 `GravityProvider`。
 - `/gravityphysicslib shuffle status` 显示运行状态、当前预设、切换间隔和剩余秒数；小游戏状态保存在 `data/gravityphysicslib/world.dat`，重启服务器后会继续。
 - 若存档尚未启用现实重力，执行任意 `shuffle` 子命令只会显示一条带颜色的“请开启重力”提示，并附带可点击的 `[点击开启重力]`（执行 `/gravityphysicslib enable confirm`）；不会启动小游戏，也不会修改存档重力。
