@@ -16,6 +16,18 @@
 
 ### 启用、查询与重载
 
+```mermaid
+flowchart TD
+    Root["/gravityphysicslib"]
+    Root --> Enable["enable"]
+    Enable --> Confirm["confirm 永久启用"]
+    Root --> Activate["activate（兼容别名）"]
+    Activate --> Confirm
+    Root --> Status["status 查看状态"]
+    Root --> Query["query 目标 可选"]
+    Root --> Reload["reload 重载配置"]
+```
+
 | 指令 | 作用 |
 |---|---|
 | `/gravityphysicslib enable` | 只提示“启用后不可关闭”，不会启用 |
@@ -28,6 +40,31 @@
 | `/gravityphysicslib reload` | 重新读取 `config/gravityphysicslib.json` 并刷新实体属性与客户端同步 |
 
 ### 默认层、实体状态与区域
+
+```mermaid
+flowchart TD
+    Root["/gravityphysicslib"]
+    Root --> Default["default"]
+    Default --> Global["global"]
+    Default --> Dimension["dimension"]
+    Global --> DefaultPreset["preset 名称 可选 options"]
+    Global --> DefaultCustom["custom 数值 可选 mps2、options"]
+    Global --> DefaultClear["clear"]
+    Dimension --> DefaultPreset
+    Dimension --> DefaultCustom
+    Dimension --> DefaultClear
+    Root --> Zone["zone"]
+    Zone --> ZoneList["list"]
+    Zone --> ZoneRemove["remove 区域id"]
+    Zone --> ZoneClear["clear"]
+    Zone --> ZoneAdd["add 区域id x y z 半径"]
+    ZoneAdd --> ZonePreset["preset 名称 可选 options 或 priority"]
+    ZoneAdd --> ZoneCustom["custom 数值 可选 mps2、options 或 priority"]
+    Root --> State["state 目标列表"]
+    State --> StatePreset["preset 名称 可选 options 或 priority"]
+    State --> StateCustom["custom 数值 可选 mps2、options 或 priority"]
+    State --> StateClear["clear 优先级 可选"]
+```
 
 | 指令 | 作用 |
 |---|---|
@@ -48,6 +85,18 @@
 | `/gravityphysicslib zone clear` | 清除当前维度的全部区域 |
 
 ### 随机重力预设小游戏
+
+```mermaid
+flowchart TD
+    Shuffle["/gravityphysicslib shuffle"]
+    Shuffle --> Start["start 秒数 可选 默认 300"]
+    Shuffle --> Pause["pause"]
+    Shuffle --> Resume["resume"]
+    Shuffle --> Stop["stop"]
+    Shuffle --> ShuffleStatus["status"]
+    Shuffle --> Interval["interval 秒数 1–86400"]
+    Shuffle --> Time["time 秒数 interval 的别名"]
+```
 
 | 指令 | 作用 |
 |---|---|

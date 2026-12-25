@@ -8,6 +8,34 @@
 
 ## 功能
 
+### 功能结构
+
+```mermaid
+flowchart TD
+    GPL["GravityPhysicsLib"]
+    GPL --> Physics["现实重力核心"]
+    Physics --> Active["存档启用与重力校准"]
+    Physics --> Terminal["终端速度与空气阻力"]
+    GPL --> Presets["重力状态与预设"]
+    Presets --> Builtins["13 个内置预设"]
+    Presets --> Custom["自定义预设与物理选项"]
+    GPL --> Layers["多层级控制"]
+    Layers --> Defaults["全局 / 维度默认层"]
+    Layers --> Entity["实体级状态"]
+    Layers --> Zones["重力区域"]
+    Layers --> Providers["GravityProvider"]
+    GPL --> ZeroG["失重（0g）"]
+    ZeroG --> Movement["三维推力移动"]
+    ZeroG --> Pose["四元数姿态与 A/D 滚转"]
+    ZeroG --> Mob["生物索敌与三维寻路"]
+    ZeroG --> Look["解除上下视角限制"]
+    GPL --> Shuffle["随机重力预设小游戏"]
+    Shuffle --> ShuffleRun["开始 / 暂停 / 恢复 / 关闭"]
+    Shuffle --> ShuffleInterval["interval / time 修改间隔"]
+    Shuffle --> ShuffleMessages["中英文彩色广播与标题栏"]
+    GPL --> Dev["开发者 API 与 ModMenu 配置"]
+```
+
 - **现实重力模式**：按存档启用地球重力（9.81 m/s²，约 0.024525 blocks/tick²）；该模式下玩家、生物与非生物实体统一使用物理重力。每个存档的激活状态**不可关闭**。
 - **重力状态与预设**：内置 `vanilla`、`earth`、`moon`、`mars`、`jupiter`、`mercury`、`venus`、`sun`、`saturn`、`uranus`、`neptune`、`pluto`、`zero_g`，支持自定义倍率、优先级、持续时间；可在配置文件增加或覆盖预设，并用命令为单个状态覆盖物理选项。
 - **加速度单位**：命令、API、状态对象同时提供 `m/s²` 与 `blocks/tick²` 两种单位；`status`/`query` 显示两种数值，命令支持 `custom <value> mps2` 直接按 m/s² 设置重力，API 提供按加速度读取/设置的方法。

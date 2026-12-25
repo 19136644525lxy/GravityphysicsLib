@@ -3,6 +3,28 @@
 版本：`0.1.0-alpha`；API 常量 `GravityPhysicsLibApi.API_VERSION = "0.1"`。  
 适用范围：Minecraft 26.4，Fabric / NeoForge，Java 25。API 只在**服务端**有权威语义；客户端查询返回原版占位值，见“客户端限制”。
 
+## API 结构总览
+
+```mermaid
+flowchart TD
+    Entry["GravityPhysicsLibApi.service()"] --> Service["GravityService"]
+    Entry --> Data["核心数据类型"]
+    Data --> State["GravityState"]
+    Data --> Options["GravityOptions"]
+    Data --> Vector["GravityVector"]
+    Data --> Physics["GravityPhysics"]
+    Data --> Presets["GravityPresets"]
+    Data --> Zone["GravityZone"]
+    Service --> Query["状态查询"]
+    Service --> Entity["实体状态与持续时间"]
+    Service --> Defaults["全局 / 维度默认层"]
+    Service --> Zones["重力区域管理"]
+    Service --> Providers["GravityProvider 动态来源"]
+    Service --> Events["GravityChangeEvent / GravityComputeEvent"]
+    Service --> PhysicsOps["终端速度与物理选项"]
+    Service --> Lifecycle["激活与缓存"]
+```
+
 ## 1. 添加依赖
 
 ### 1.1 Maven 仓库
