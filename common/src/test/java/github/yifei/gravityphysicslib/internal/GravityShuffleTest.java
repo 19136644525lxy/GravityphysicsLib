@@ -19,6 +19,7 @@ class GravityShuffleTest {
     @Test
     void intervalHelpersClampAndRoundUpRemainingTime() {
         assertEquals(300, GravityShuffle.DEFAULT_INTERVAL_SECONDS);
+        assertEquals(10, GravityShuffle.COUNTDOWN_SECONDS);
         assertEquals(1, GravityShuffle.clampInterval(-5));
         assertEquals(1, GravityShuffle.clampInterval(0));
         assertEquals(300, GravityShuffle.clampInterval(300));
@@ -29,6 +30,23 @@ class GravityShuffleTest {
         assertEquals(1, GravityShuffle.remainingSeconds(20));
         assertEquals(2, GravityShuffle.remainingSeconds(21));
         assertEquals(300, GravityShuffle.remainingSeconds(6000));
+    }
+
+    @Test
+    void countdownOnlyAppearsDuringFinalTenSeconds() {
+        assertEquals(0, GravityShuffle.countdownSeconds(6000));
+        assertEquals(0, GravityShuffle.countdownSeconds(201));
+        assertEquals(10, GravityShuffle.countdownSeconds(200));
+        assertEquals(10, GravityShuffle.countdownSeconds(199));
+        assertEquals(10, GravityShuffle.countdownSeconds(181));
+        assertEquals(9, GravityShuffle.countdownSeconds(180));
+        assertEquals(9, GravityShuffle.countdownSeconds(161));
+        assertEquals(2, GravityShuffle.countdownSeconds(40));
+        assertEquals(2, GravityShuffle.countdownSeconds(21));
+        assertEquals(1, GravityShuffle.countdownSeconds(20));
+        assertEquals(1, GravityShuffle.countdownSeconds(1));
+        assertEquals(0, GravityShuffle.countdownSeconds(0));
+        assertEquals(0, GravityShuffle.countdownSeconds(-20));
     }
 
     @Test

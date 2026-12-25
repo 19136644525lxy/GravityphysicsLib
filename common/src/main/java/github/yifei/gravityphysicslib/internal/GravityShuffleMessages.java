@@ -3,6 +3,7 @@ package github.yifei.gravityphysicslib.internal;
 import github.yifei.gravityphysicslib.api.GravityState;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundClearTitlesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.server.MinecraftServer;
@@ -14,6 +15,7 @@ public final class GravityShuffleMessages {
     private static final int COLOR_GOLD = 0xFFD700;
     private static final int COLOR_AMBER = 0xFFAA00;
     private static final int COLOR_GREEN = 0x55FF55;
+    private static final int COLOR_RED = 0xFF5555;
 
     private GravityShuffleMessages() {
     }
@@ -27,6 +29,20 @@ public final class GravityShuffleMessages {
         server.getPlayerList().broadcastAll(new ClientboundSetTitlesAnimationPacket(10, 70, 20));
         server.getPlayerList().broadcastAll(new ClientboundSetTitleTextPacket(
                 GravityPresetDisplay.name(presetId)));
+    }
+
+    /** Shows only the countdown number in the title area; no chat message is sent. */
+    public static void broadcastCountdownTitle(MinecraftServer server, int seconds) {
+        server.getPlayerList().broadcastAll(new ClientboundSetTitlesAnimationPacket(0, 25, 0));
+        server.getPlayerList().broadcastAll(new ClientboundSetTitleTextPacket(
+                Component.literal(Integer.toString(seconds))
+                        .withStyle(style -> style.withColor(seconds <= 3 ? COLOR_RED : COLOR_GOLD)
+                                .withBold(true))));
+    }
+
+    /** Clears any title currently shown to players. */
+    public static void clearTitle(MinecraftServer server) {
+        server.getPlayerList().broadcastAll(new ClientboundClearTitlesPacket(true));
     }
 
     public static Component notActive() {

@@ -113,6 +113,7 @@ public final class GravityManager implements GravityService {
     private int pathsThisTick;
     private boolean clientSyncDirty;
     private final Random shuffleRandom = new Random();
+    private int lastShuffleCountdownSecond = -1;
 
     private GravityManager() {
     }
@@ -470,6 +471,7 @@ public final class GravityManager implements GravityService {
         int interval = GravityShuffle.clampInterval(intervalSeconds);
         data.setShuffle(new GravityWorldData.ShuffleData(true, false, interval,
                 GravityShuffle.ticksForSeconds(interval), selected.id()));
+        lastShuffleCountdownSecond = -1;
         applyShuffleDefault(server, selected);
         return selected;
     }
@@ -481,6 +483,7 @@ public final class GravityManager implements GravityService {
             return false;
         }
         data.setShuffle(state.withPaused(true));
+        clearShuffleCountdown(server);
         return true;
     }
 
@@ -491,6 +494,7 @@ public final class GravityManager implements GravityService {
             return false;
         }
         data.setShuffle(state.withPaused(false));
+        lastShuffleCountdownSecond = -1;
         return true;
     }
 
@@ -510,6 +514,7 @@ public final class GravityManager implements GravityService {
             return false;
         }
         data.setShuffle(state.withIntervalSeconds(interval));
+        clearShuffleCountdown(server);
         return true;
     }
 
@@ -521,7 +526,16 @@ public final class GravityManager implements GravityService {
         }
         data.setShuffle(GravityWorldData.ShuffleData.stopped());
         applyShuffleDefault(server, GravityPresets.EARTH);
+        GravityShuffleMessages.clearTitle(server);
+        lastShuffleCountdownSecond = -1;
         return true;
+    }
+
+    private void clearShuffleCountdown(MinecraftServer server) {
+        if (lastShuffleCountdownSecond >= 0) {
+            GravityShuffleMessages.clearTitle(server);
+        }
+        lastShuffleCountdownSecond = -1;
     }
 
     private void applyShuffleDefault(MinecraftServer server, GravityState state) {
@@ -587,6 +601,7 @@ public final class GravityManager implements GravityService {
         scanTimer = 0;
         syncTimer = 0;
         clientSyncDirty = false;
+        lastShuffleCountdownSecond = -1;
         configFallback = fallbackState(settings);
         transientStates.clear();
         transit.clear();
@@ -693,6 +708,8 @@ public final class GravityManager implements GravityService {
         }
         if (!data.isActive()) {
             data.setShuffle(GravityWorldData.ShuffleData.stopped());
+            GravityShuffleMessages.clearTitle(server);
+            lastShuffleCountdownSecond = -1;
             return;
         }
         if (state.paused()) {
@@ -701,8 +718,11 @@ public final class GravityManager implements GravityService {
         int remaining = state.ticksRemaining() - 1;
         if (remaining > 0) {
             data.setShuffle(state.withTicksRemaining(remaining));
+            updateShuffleCountdownTitle(server, remaining);
             return;
         }
+        GravityShuffleMessages.clearTitle(server);
+        lastShuffleCountdownSecond = -1;
         GravityState next = pickShufflePreset(state.currentPreset());
         int interval = state.intervalSeconds();
         if (next == null) {
@@ -715,6 +735,19 @@ public final class GravityManager implements GravityService {
         GravityShuffleMessages.broadcastToAll(server,
                 GravityShuffleMessages.rotated(next, interval));
         GravityShuffleMessages.broadcastPresetTitle(server, next.id());
+    }
+
+    private void updateShuffleCountdownTitle(MinecraftServer server, int ticksRemaining) {
+        int countdown = GravityShuffle.countdownSeconds(ticksRemaining);
+        if (countdown <= 0) {
+            lastShuffleCountdownSecond = -1;
+            return;
+        }
+        if (countdown == lastShuffleCountdownSecond) {
+            return;
+        }
+        lastShuffleCountdownSecond = countdown;
+        GravityShuffleMessages.broadcastCountdownTitle(server, countdown);
     }
 
     /**
@@ -1606,6 +1639,7 @@ public final class GravityManager implements GravityService {
         dimensionKeys.clear();
         cachedWorldData = null;
         cachedDataServer = null;
+        lastShuffleCountdownSecond = -1;
         clearClientSync();
     }
 
