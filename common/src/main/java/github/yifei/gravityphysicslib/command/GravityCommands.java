@@ -297,6 +297,7 @@ public final class GravityCommands {
             return 0;
         }
         broadcastShuffle(source, GravityShuffleMessages.started(selected, interval));
+        GravityShuffleMessages.broadcastPresetTitle(source.getServer(), selected.id());
         return 1;
     }
 

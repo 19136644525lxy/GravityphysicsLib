@@ -3,6 +3,8 @@ package github.yifei.gravityphysicslib.internal;
 import github.yifei.gravityphysicslib.api.GravityState;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.Locale;
@@ -18,6 +20,13 @@ public final class GravityShuffleMessages {
 
     public static void broadcastToAll(MinecraftServer server, Component message) {
         server.getPlayerList().broadcastSystemMessage(message, false);
+    }
+
+    /** Shows only the localized, coloured preset name in the title area for every player. */
+    public static void broadcastPresetTitle(MinecraftServer server, String presetId) {
+        server.getPlayerList().broadcastAll(new ClientboundSetTitlesAnimationPacket(10, 70, 20));
+        server.getPlayerList().broadcastAll(new ClientboundSetTitleTextPacket(
+                GravityPresetDisplay.name(presetId)));
     }
 
     public static Component notActive() {

@@ -690,6 +690,7 @@ public final class GravityManager implements GravityService {
         applyShuffleDefault(server, next);
         GravityShuffleMessages.broadcastToAll(server,
                 GravityShuffleMessages.rotated(next, interval));
+        GravityShuffleMessages.broadcastPresetTitle(server, next.id());
     }
 
     /**
