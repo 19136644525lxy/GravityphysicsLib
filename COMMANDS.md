@@ -1,12 +1,22 @@
-# GravityPhysicsLib 命令参考
+# GravityPhysicsLib 指令文档
 
-所有命令都挂在 `/gravityphysicslib` 下，权限要求为 `Permissions.COMMANDS_GAMEMASTER`（26.4 权限系统中的 OP 2 / Gamemaster 级）。命令中的实体选择器使用原版语法（例如 `@e`、`@e[type=item]`、`@s`），`targets` 可以是多个实体，`target` 只能选择一个实体。
+本文件是 `/gravityphysicslib` 指令树的完整参考。所有指令都在服务端执行，权限要求统一为 `Permissions.COMMANDS_GAMEMASTER`（26.4 权限系统中的 OP 2 / Gamemaster 级）。
 
-> 现实重力开关是**单存档生效且不可逆**的：第一次执行 `enable confirm` 后，该存档会永久处于现实重力模式，不能关闭。
+阅读约定：
 
-## 命令总览
+- `<参数>` 为必填，`[参数]` 为可选，`a|b` 表示二选一；尖括号和方括号本身不是输入内容。
+- 实体选择器使用原版语法（例如 `@e`、`@e[type=item]`、`@s`、玩家名）。`targets` 可以匹配多个实体且必须至少匹配一个；`target` 只允许匹配恰好一个实体。
+- `zone add` 的 `x y z` 是绝对坐标数值，不支持 `~` 或 `^` 相对坐标。
+- 预设名、物理选项键不区分大小写；`options` 后的选项串整体作为一个参数输入（贪婪字符串）。
+- 客户端只负责按各自语言显示消息与标题栏；小游戏广播和状态都由服务端统一计算。
 
-| 命令 | 作用 |
+> 现实重力开关是**单存档生效且不可逆**的：第一次执行 `enable confirm`（或别名 `activate confirm`）后，该存档会永久处于现实重力模式，不能关闭。
+
+## 指令总览
+
+### 启用、查询与重载
+
+| 指令 | 作用 |
 |---|---|
 | `/gravityphysicslib enable` | 只提示“启用后不可关闭”，不会启用 |
 | `/gravityphysicslib enable confirm` | 启用当前存档的现实重力（不可逆） |
@@ -16,48 +26,84 @@
 | `/gravityphysicslib query` | 查看存档默认层、配置回退系数/加速度、终端速度和区域数量 |
 | `/gravityphysicslib query <target>` | 查看单个实体当前的有效重力状态、终端速度与优先级 |
 | `/gravityphysicslib reload` | 重新读取 `config/gravityphysicslib.json` 并刷新实体属性与客户端同步 |
-| `/gravityphysicslib default global ...` | 设置/清除全存档默认重力 |
-| `/gravityphysicslib default dimension ...` | 设置/清除当前维度默认重力 |
-| `/gravityphysicslib state <targets> ...` | 设置/清除当前选中实体的实体级重力 |
-| `/gravityphysicslib default global\|dimension preset <name> [options <opts>]` | 用预设设置默认层 |
-| `/gravityphysicslib default global\|dimension custom <value> [mps2] [options <opts>]` | 用自定义倍率或 m/s² 设置默认层 |
-| `/gravityphysicslib default global\|dimension clear` | 清除默认层 |
-| `/gravityphysicslib state <targets> preset <name> [options <opts>] [priority]` | 用预设设置实体级状态 |
-| `/gravityphysicslib state <targets> custom <value> [mps2] [options <opts>] [priority]` | 用自定义倍率或 m/s² 设置实体级状态 |
+
+### 默认层、实体状态与区域
+
+| 指令 | 作用 |
+|---|---|
+| `/gravityphysicslib default global\|dimension preset <name> [options <opts>]` | 用预设设置全局/维度默认层 |
+| `/gravityphysicslib default global\|dimension custom <value> [mps2] [options <opts>]` | 用自定义倍率或 m/s² 设置全局/维度默认层 |
+| `/gravityphysicslib default global\|dimension clear` | 清除全局/维度默认层 |
+| `/gravityphysicslib state <targets> preset <name> [priority]` | 用预设设置选中实体的实体级状态 |
+| `/gravityphysicslib state <targets> preset <name> options <opts>` | 用预设并覆盖物理选项；优先级可在选项串末尾以空白加整数给出 |
+| `/gravityphysicslib state <targets> custom <value> [mps2] [priority]` | 用自定义倍率或 m/s² 设置实体级状态 |
+| `/gravityphysicslib state <targets> custom <value> [mps2] options <opts>` | 用自定义重力并覆盖物理选项；优先级可在选项串末尾以空白加整数给出 |
 | `/gravityphysicslib state <targets> clear [priority]` | 清除实体级状态（不带 `priority` 时清除该实体全部状态） |
 | `/gravityphysicslib zone list` | 列出当前维度的重力区域 |
-| `/gravityphysicslib zone add <id> <x> <y> <z> <radius> preset <name> [options <opts>] [priority]` | 用预设创建/替换当前维度的球形重力区域 |
-| `/gravityphysicslib zone add <id> <x> <y> <z> <radius> custom <value> [mps2] [options <opts>] [priority]` | 用自定义重力创建/替换当前维度的球形重力区域 |
+| `/gravityphysicslib zone add <id> <x> <y> <z> <radius> preset <name> [priority]` | 用预设创建/替换当前维度的球形重力区域 |
+| `/gravityphysicslib zone add <id> <x> <y> <z> <radius> preset <name> options <opts>` | 用预设和覆盖选项创建/替换区域；优先级可在选项串末尾给出 |
+| `/gravityphysicslib zone add <id> <x> <y> <z> <radius> custom <value> [mps2] [priority]` | 用自定义重力创建/替换当前维度的球形重力区域 |
+| `/gravityphysicslib zone add <id> <x> <y> <z> <radius> custom <value> [mps2] options <opts>` | 用自定义重力和覆盖选项创建/替换区域；优先级可在选项串末尾给出 |
 | `/gravityphysicslib zone remove <id>` | 移除当前维度指定 id 的区域 |
 | `/gravityphysicslib zone clear` | 清除当前维度的全部区域 |
-| `/gravityphysicslib shuffle start [seconds]` | 启动随机重力预设小游戏；未启用重力时提示开启；`seconds` 默认 300，范围 1–86400 |
-| `/gravityphysicslib shuffle pause` | 暂停随机切换，保留当前预设与剩余时间 |
-| `/gravityphysicslib shuffle resume` | 从暂停处继续倒计时 |
-| `/gravityphysicslib shuffle stop` | 关闭小游戏并立即恢复地球重力 |
-| `/gravityphysicslib shuffle status` | 查看小游戏运行/暂停状态、当前预设、间隔与剩余时间 |
-| `/gravityphysicslib shuffle interval <seconds>` | 修改运行中小游戏的切换间隔（别名 `time`），下一次切换倒计时重置为新区间；暂停时保持暂停 |
 
-所有 `preset <name>` 的 `name` 都支持 Tab 补全，候选来自内置预设以及 `config/gravityphysicslib.json` 中定义的 `presets`，执行 `/gravityphysicslib reload` 后补全列表会同步更新。`zone remove <id>` 会补全当前维度已有的区域 id。
+### 随机重力预设小游戏
+
+| 指令 | 作用 |
+|---|---|
+| `/gravityphysicslib shuffle start [seconds]` | 启动小游戏并立即随机启用一个预设；`seconds` 默认 300，范围 1–86400 秒；未启用重力时只提示开启 |
+| `/gravityphysicslib shuffle pause` | 暂停随机切换，保留当前预设与剩余时间，不会切到下一个预设 |
+| `/gravityphysicslib shuffle resume` | 从暂停处继续倒计时 |
+| `/gravityphysicslib shuffle stop` | 关闭小游戏并立即把全局默认重力恢复为地球（`earth`） |
+| `/gravityphysicslib shuffle status` | 查看小游戏运行/暂停状态、当前预设、间隔与剩余时间 |
+| `/gravityphysicslib shuffle interval <seconds>` | 修改切换间隔（运行中/暂停中均可），保留当前预设并把下一次切换倒计时重置为新区间；暂停时保持暂停 |
+| `/gravityphysicslib shuffle time <seconds>` | `shuffle interval <seconds>` 的别名，行为完全相同 |
+
+所有 `preset <name>` 的 `name` 都支持 Tab 补全，候选来自内置预设以及 `config/gravityphysicslib.json` 中定义的 `presets`，执行 `/gravityphysicslib reload` 后补全列表会同步更新。`zone remove <id>` 会补全当前维度已有的区域 id。子命令与 `preset`、`custom`、`options`、`mps2` 等字面量由 Brigadier 补全；数值参数没有候选项，但会按类型与范围校验（`priority` 为整数，`radius`、`seconds` 还有范围限制）。
 
 ## 参数说明
 
 | 参数 | 说明 |
 |---|---|
-| `targets` | 一个或多个实体选择器，如 `@e`、`@a`、`@e[type=item]`、`@s`、玩家名 |
-| `target` | 单个实体选择器 |
+| `targets` | 一个或多个实体选择器，如 `@e`、`@a`、`@e[type=item]`、`@s`、玩家名；必须至少匹配一个实体 |
+| `target` | 单个实体选择器；必须恰好匹配一个实体 |
 | `<name>` | 预设 id：内置 `vanilla`、`earth`、`moon`、`mars`、`jupiter`、`mercury`、`venus`、`sun`、`saturn`、`uranus`、`neptune`、`pluto`、`zero_g`，以及配置中定义的自定义预设；不区分大小写 |
-| `<factor>` / `<value>` | 默认是相对地球重力的倍率，范围 `0`–`40`；`1.0` = 地球重力，`0` = 失重。带 `mps2` 时表示 m/s²，可用范围 `0`–`392.4`（40 × 9.81），内部换算为 factor；超过 40 倍地球重力的值会被拒绝 |
-| `priority` | 状态/区域优先级，整数，默认 `0`；数字越大越优先。默认层不接受优先级，始终处在最低层 |
-| `<opts>` | 逗号分隔的物理选项串，见下一节；整体作为一个参数输入，不能含空格 |
+| `<value>` | 默认是相对地球重力的倍率，范围 `0`–`40`；`1.0` = 地球重力，`0` = 失重。带 `mps2` 时表示 m/s²，可用范围 `0`–`392.4`（40 × 9.81），内部换算为 factor；超过 40 倍地球重力的值会被拒绝 |
+| `mps2` | 可选字面量，放在 `<value>` 后，表示 `<value>` 以 m/s² 为单位 |
+| `priority` | 状态/区域优先级，整数（可为负数），默认 `0`；数字越大越优先。默认层不接受优先级，始终处在最低层 |
+| `<opts>` | 逗号分隔的 `键=值` 物理选项串，见下一节；选项项之间不能有空格。`state`/`zone` 中可在选项串末尾空一格再写优先级整数 |
 | `options inherit` | 等价于不给 `options` 参数；单独写 `options inherit` 表示全部继承全局配置 |
-| `x` `y` `z` `radius` | 区域球心坐标与半径，单位方块；半径范围 `0.01`–`100000` |
-| `zone id` | 当前维度内的区域 id，重复 `add` 同一 id 会替换旧区域 |
+| `seconds` | `shuffle` 的秒数参数，整数，范围 `1`–`86400`；`shuffle start` 省略时为 `300`，`shuffle interval`/`shuffle time` 必填 |
+| `x` `y` `z` | 区域球心绝对坐标，普通数值，不支持 `~` 或 `^` |
+| `radius` | 球形区域半径，单位方块，范围 `0.01`–`100000` |
+| `zone id` | 当前维度内的区域 id，单个不含空白的词；重复 `add` 同一 id 会替换旧区域 |
 
-`state` 与 `zone` 的优先级写法：
+`state` 与 `zone` 的优先级写法（`priority` 都是可选的，省略即 `0`）：
 
-- 不带 `options`：`... preset <name> <priority>` 或 `... custom <value> [mps2] <priority>`。
-- 带 `options`：必须把优先级写在选项串末尾，即 `... options <opts> <priority>`；命令会把最后一个空白后的整数识别为优先级并取出。若末尾不是整数，则整串都按选项解析、优先级为 `0`。
+```mcfunction
+# 不写 options：优先级是独立参数
+/gravityphysicslib state @e preset moon 10
+/gravityphysicslib state @e custom 3.71 mps2 10
+/gravityphysicslib state @e custom 1.5 10
+
+# 写 options：优先级写在 options 贪婪字符串的末尾
+/gravityphysicslib state @e preset moon options drag=vanilla,jump=constant_height 10
+/gravityphysicslib state @e custom 3.71 mps2 options terminal=0.5 10
+/gravityphysicslib zone add lunar 100 64 0 24 preset moon options terminal=0.3 10
+```
+
+- 不写 `options` 时，优先级是独立的整数参数，如 `... preset <name> <priority>` 或 `... custom <value> [mps2] <priority>`。
+- 写 `options` 时，Brigadier 会把 `options` 后面的整段文本（包括末尾看起来独立的数字）都作为同一个字符串参数接收；命令再把最后一个空白后的整数识别为优先级并取出。若末尾不是整数，则整段文本都按选项解析、优先级为 `0`，由选项解析器报告错误（如果文本本身不是合法选项）。
 - `default` 层不接受 `priority`。
+
+## 指令行为与失败提示
+
+- **未知预设**：命令失败并列出当前全部可用预设 id（内置与自定义），不会修改任何状态。
+- **非法物理选项**：命令失败并输出解析原因，不会部分应用；未知键、空项、`inherit` 与其他项混用、`terminal` 越界等都会被拒绝。
+- **区域参数非法**：`zone add` 的 id、坐标或半径不合法时会失败并说明原因；`zone remove` 找不到指定 id 时也会失败提示。
+- **选择器无匹配或数量不符**：`targets` 至少匹配一个实体、`target` 恰好匹配一个实体，否则由原版选择器报错，不会修改状态。
+- **参数越界**：`<value>`、`radius`、`seconds`、`<opts>` 中的数值在参数解析或命令逻辑中校验，失败不会写入存档。
+- **权限不足**：根节点统一要求 Gamemaster 权限，所有子命令继承该检查。
 
 ## 实体级状态、区域与默认层
 
@@ -109,6 +155,7 @@
 /gravityphysicslib shuffle start 120
 /gravityphysicslib shuffle status
 /gravityphysicslib shuffle interval 60
+/gravityphysicslib shuffle time 600
 /gravityphysicslib shuffle pause
 /gravityphysicslib shuffle resume
 /gravityphysicslib shuffle stop
@@ -116,18 +163,31 @@
 
 ## 随机重力预设小游戏
 
-先在本存档执行 `/gravityphysicslib enable confirm` 启用现实重力，然后执行 `/gravityphysicslib shuffle start [seconds]`：
+小游戏必须先在该存档启用现实重力（`/gravityphysicslib enable confirm`）。未启用时执行任何 `shuffle` 子命令只会向执行者显示带颜色的“请开启重力”提示和可点击的 `[点击开启重力]`（执行 `/gravityphysicslib enable confirm`），不会启动小游戏、不会修改重力，也不会向其他玩家广播。
 
-- `seconds` 是可选的切换间隔（秒），默认 **300**（5 分钟），允许范围 **1–86400**；不写时使用 300。
-- 启动后立即从所有内置预设与 `config/gravityphysicslib.json` 中的自定义预设里随机选一个作为全局默认层，并在之后每隔指定秒数再随机切换；候选多于一个时不会连续选中同一个预设。
-- 每次启动和切换都会向所有在线玩家广播当前预设名与加速度；预设名使用可翻译文本，每位玩家按自己的客户端语言显示中文或英文；自定义预设没有翻译时回退显示其英文 id（颜色使用默认粉色）。
-- 每次启动和切换时，还会在所有在线玩家的屏幕标题栏只显示当前预设的彩色名称（淡入 10 tick、停留 70 tick、淡出 20 tick）；标题栏不显示加速度、间隔或其他文字，同样按各客户端语言显示。
-- `pause` 只冻结倒计时，不会切换下一个预设，也不会改变当前重力；`resume` 从暂停前的剩余时间继续。暂停期间 `status` 会明确显示已暂停状态。
-- `interval <seconds>`（别名 `time <seconds>`）可随时修改当前小游戏的切换间隔，范围 1–86400 秒；修改后当前预设不变，下一次切换倒计时重置为新间隔。游戏处于暂停状态时修改间隔会保持暂停，恢复后按新间隔的完整倒计时继续。未运行时会提示先启动小游戏；间隔未变化时会提示当前间隔。启动时若游戏已在运行，会区分为运行中或已暂停并显示剩余时间。
-- `stop` 会清除小游戏状态并立即把**全局默认重力**设为地球（`earth`）；不会清除维度默认、实体状态、重力区域或 `GravityProvider`。
-- `/gravityphysicslib shuffle status` 显示运行状态、当前预设、切换间隔和剩余秒数；小游戏状态保存在 `data/gravityphysicslib/world.dat`，重启服务器后会继续。
-- 若存档尚未启用现实重力，执行任意 `shuffle` 子命令只会显示一条带颜色的“请开启重力”提示，并附带可点击的 `[点击开启重力]`（执行 `/gravityphysicslib enable confirm`）；不会启动小游戏，也不会修改存档重力。
-- 小游戏通过全局默认层生效；若已有更高优先级的维度默认、实体级状态、区域或 provider，这些覆盖规则仍然优先生效（见“实体级状态、区域与默认层”）。
+### 子指令与行为
+
+| 子指令 | 作用 |
+|---|---|
+| `/gravityphysicslib shuffle start [seconds]` | 立即随机启用一个预设作为全局默认层并开始倒计时；`seconds` 默认 **300**（5 分钟），范围 1–86400 秒 |
+| `/gravityphysicslib shuffle pause` | 冻结倒计时，保留当前预设与剩余时间；不会切换到下一个预设，也不会改变当前重力 |
+| `/gravityphysicslib shuffle resume` | 从暂停前的剩余时间继续倒计时 |
+| `/gravityphysicslib shuffle stop` | 关闭小游戏并立即把**全局默认重力**恢复为地球（`earth`） |
+| `/gravityphysicslib shuffle status` | 只向执行者显示运行/暂停状态、当前预设、切换间隔与剩余秒数 |
+| `/gravityphysicslib shuffle interval <seconds>` | 修改切换间隔（运行中/暂停中均可），保留当前预设并把下一次切换倒计时重置为新区间 |
+| `/gravityphysicslib shuffle time <seconds>` | `interval` 的别名，行为完全相同 |
+
+### 随机、广播与状态规则
+
+- 候选来自全部内置预设与 `config/gravityphysicslib.json` 中定义的自定义预设；启动时立刻随机选一个，之后每隔指定秒数再随机切换。候选多于一个时不会连续两次选中同一个预设。
+- 启动与每次切换会向所有在线玩家广播当前预设名与加速度；`pause`、`resume`、`stop`、`interval`/`time` 成功时也会向全服广播对应状态。`start`/`pause`/`resume`/`stop`/`interval`/`time` 成功时若由非玩家执行者（控制台/命令方块）操作，除了向在线玩家广播外还会向执行者回执一份；`status` 和所有失败/状态提示只回复执行者。
+- 启动与每次切换时，还会在所有在线玩家的屏幕标题栏只显示当前预设的彩色名称（淡入 10 tick、停留 70 tick、淡出 20 tick）；标题栏不显示加速度、间隔或其他文字。
+- 预设名使用可翻译文本，每位玩家按自己的客户端语言显示中文或英文；自定义预设没有对应翻译时回退显示其英文 id，并使用默认粉色。
+- 修改间隔：`interval`/`time` 的范围为 1–86400 秒。运行中修改不会立即切换预设，当前预设保持不变，下一次切换倒计时重置为新间隔；暂停中修改会保持暂停，恢复后按新间隔的完整倒计时继续。若间隔未变化、游戏未运行或未启用重力，会给出对应原因且不修改状态。
+- 常见返回：已运行再执行 `start` 不会重启，也不会应用新的 `seconds` 或改变间隔，只报告当前预设和剩余时间（并区分运行中/已暂停）；已暂停再 `pause`、未暂停再 `resume`、未运行执行 `pause`/`resume`/`stop`/`status`/`interval`/`time`、以及当前没有可用预设时，都会给出对应提示且不修改状态。
+- 小游戏状态（是否运行、是否暂停、间隔秒数、剩余 tick、当前预设 id）保存在 `data/gravityphysicslib/world.dat`，重启服务器后会继续。
+- 小游戏通过全局默认层写入/轮流切换预设；若已有更高优先级的维度默认、实体级状态、重力区域或 `GravityProvider`，这些覆盖仍然生效（见“实体级状态、区域与默认层”）。`stop` 只清除小游戏状态并把全局默认层设为 `earth`，不会清除维度默认、实体状态、区域或 provider。
+- `status` 在未运行或未启用重力时返回失败/提示消息；暂停状态会明确显示“已暂停”和剩余秒数。
 
 预设中英文显示名与颜色映射（颜色为 RGB 十六进制）：
 
