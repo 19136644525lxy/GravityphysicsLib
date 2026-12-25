@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -111,6 +112,7 @@ public final class GravityManager implements GravityService {
     private int syncTimer;
     private int pathsThisTick;
     private boolean clientSyncDirty;
+    private final Random shuffleRandom = new Random();
 
     private GravityManager() {
     }
@@ -443,6 +445,87 @@ public final class GravityManager implements GravityService {
         syncAllPlayers(server, true);
     }
 
+    public GravityWorldData.ShuffleData getShuffleState(MinecraftServer server) {
+        return data(server).getShuffle();
+    }
+
+    /**
+     * Starts the saved-world random preset game and applies the first preset.
+     * Returns {@code null} when gravity is not enabled or the game is already running.
+     */
+    public GravityState startShuffle(MinecraftServer server, int intervalSeconds) {
+        GravityWorldData data = data(server);
+        if (!data.isActive() || data.getShuffle().running()) {
+            return null;
+        }
+        GravityState selected = pickShufflePreset(data.getShuffle().currentPreset());
+        if (selected == null) {
+            return null;
+        }
+        int interval = GravityShuffle.clampInterval(intervalSeconds);
+        data.setShuffle(new GravityWorldData.ShuffleData(true, false, interval,
+                GravityShuffle.ticksForSeconds(interval), selected.id()));
+        applyShuffleDefault(server, selected);
+        return selected;
+    }
+
+    public boolean pauseShuffle(MinecraftServer server) {
+        GravityWorldData data = data(server);
+        GravityWorldData.ShuffleData state = data.getShuffle();
+        if (!state.running() || state.paused()) {
+            return false;
+        }
+        data.setShuffle(state.withPaused(true));
+        return true;
+    }
+
+    public boolean resumeShuffle(MinecraftServer server) {
+        GravityWorldData data = data(server);
+        GravityWorldData.ShuffleData state = data.getShuffle();
+        if (!state.running() || !state.paused()) {
+            return false;
+        }
+        data.setShuffle(state.withPaused(false));
+        return true;
+    }
+
+    /** Stops the game and immediately restores Earth gravity as the global default. */
+    public boolean stopShuffle(MinecraftServer server) {
+        GravityWorldData data = data(server);
+        if (!data.getShuffle().running()) {
+            return false;
+        }
+        data.setShuffle(GravityWorldData.ShuffleData.stopped());
+        applyShuffleDefault(server, GravityPresets.EARTH);
+        return true;
+    }
+
+    private void applyShuffleDefault(MinecraftServer server, GravityState state) {
+        data(server).setGlobalDefault(new GravityWorldData.StoredDefault(
+                state.id(), state.factor(), state.options()));
+        refreshDefaults(server);
+    }
+
+    private GravityState pickShufflePreset(String previousId) {
+        List<String> ids = new ArrayList<>(GravityPresets.all().keySet());
+        ids.sort(String::compareTo);
+        String previous = GravityPresetDisplay.normalize(previousId);
+        List<String> candidates = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            if (id != null && !id.equalsIgnoreCase(previous)) {
+                candidates.add(id);
+            }
+        }
+        if (candidates.isEmpty()) {
+            candidates.addAll(ids);
+        }
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        String selectedId = candidates.get(shuffleRandom.nextInt(candidates.size()));
+        return GravityPresets.byId(selectedId).orElse(null);
+    }
+
     @Override
     public void registerProvider(GravityProvider provider) {
         Objects.requireNonNull(provider, "provider");
@@ -525,6 +608,7 @@ public final class GravityManager implements GravityService {
 
     public void onServerTick(MinecraftServer server) {
         GravityConfig.Settings settings = GravityConfig.get();
+        tickShuffle(server);
         pathsThisTick = 0;
         for (ServerLevel level : server.getAllLevels()) {
             for (ServerPlayer player : level.players()) {
@@ -575,6 +659,37 @@ public final class GravityManager implements GravityService {
                 syncAllPlayers(server, false);
             }
         }
+    }
+
+    private void tickShuffle(MinecraftServer server) {
+        GravityWorldData data = data(server);
+        GravityWorldData.ShuffleData state = data.getShuffle();
+        if (!state.running()) {
+            return;
+        }
+        if (!data.isActive()) {
+            data.setShuffle(GravityWorldData.ShuffleData.stopped());
+            return;
+        }
+        if (state.paused()) {
+            return;
+        }
+        int remaining = state.ticksRemaining() - 1;
+        if (remaining > 0) {
+            data.setShuffle(state.withTicksRemaining(remaining));
+            return;
+        }
+        GravityState next = pickShufflePreset(state.currentPreset());
+        int interval = state.intervalSeconds();
+        if (next == null) {
+            data.setShuffle(state.withTicksRemaining(GravityShuffle.ticksForSeconds(interval)));
+            return;
+        }
+        data.setShuffle(new GravityWorldData.ShuffleData(true, false, interval,
+                GravityShuffle.ticksForSeconds(interval), next.id()));
+        applyShuffleDefault(server, next);
+        GravityShuffleMessages.broadcastToAll(server,
+                GravityShuffleMessages.rotated(next, interval));
     }
 
     /**

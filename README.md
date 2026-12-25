@@ -20,8 +20,9 @@
 - **对模组友好**：提供 `GravityService`、`GravityProvider`、`GravityChangeEvent`、`GravityComputeEvent`、`GravityZone` 等 API，支持生命周期管理、默认层、区域、终端速度、每状态物理选项与有效重力缓存。
 - **性能热路径优化**：有效重力按实体缓存（存在重力区域时最多缓存 1 tick），服务器世界数据与维度键复用缓存；自主漂移先检查冲量调度再解析重力；目标追踪避障方向懒生成并在服务端缓存（无障碍方向 4 tick、受阻方向 2 tick）；未激活时跳过全实体属性扫描与周期同步，仅在属性修饰值变化时更新；未激活时客户端同步直接返回空快照。
 - **ModMenu 配置界面（Fabric）**：安装 ModMenu 后可从模组列表直接打开配置界面，修改模型翻滚、解除上下视角限制、相机侧倾、滚转自动回正、自主漂移、主动索敌、寻路，以及推力、离地速度、索敌范围、滚转阻尼与角速度上限滑块并保存；保存后写回配置，单人游戏会对集成服务端执行热重载，使修改立即生效。
+- **随机重力预设小游戏**：启用当前存档的现实重力后，可用 `/gravityphysicslib shuffle start [seconds]` 随机启动任意重力预设（内置与自定义预设均可），默认每 300 秒切换一次，时间范围为 1–86400 秒。切换时向全服广播当前预设，客户端按自己的语言显示中文/英文预设名，并为每个预设显示对应颜色。可随时 `pause`、`resume`、`stop` 或 `status`：暂停会冻结倒计时且不切换下一个预设；关闭会立即把全局默认重力恢复为地球。小游戏状态随存档保存，重启服务器后会继续；未启用重力的存档执行命令时只显示“请开启重力”提示，并提供可点击的 `/gravityphysicslib enable confirm` 按钮。
 - **中英文本地化**：提供 `en_us` / `zh_cn` 语言文件；命令反馈、状态显示、选项解析错误、配置界面文本，以及 Fabric Mod Menu / NeoForge 模组列表中的名称和描述均支持本地化。
-- **持久化与配置**：存档数据保存在 `world.dat`（含实体状态、默认层与重力区域），JSON 配置位于 `config/gravityphysicslib.json`，可通过 `/gravityphysicslib reload` 热重载。
+- **持久化与配置**：存档数据保存在 `world.dat`（含实体状态、默认层、重力区域与随机重力小游戏状态），JSON 配置位于 `config/gravityphysicslib.json`，可通过 `/gravityphysicslib reload` 热重载。
 
 ## 环境要求
 
@@ -83,12 +84,17 @@ Maven 仓库只包含模组本体及其 POM；你的工程仍需自行声明 Arc
 /gravityphysicslib state @e preset zero_g
 /gravityphysicslib state @e custom 3.71 mps2 options terminal=0.5 5
 /gravityphysicslib zone add lunar 100 64 0 24 preset moon options terminal=0.3 10
+/gravityphysicslib shuffle start 300
+/gravityphysicslib shuffle pause
+/gravityphysicslib shuffle resume
+/gravityphysicslib shuffle stop
 ```
 
 - `enable confirm` 会永久启用当前存档的现实重力；`enable` 只显示不可关闭的提示。
 - 用 `default global preset zero_g` 让整个存档（包括之后新生成的实体和新掉落物）失重；用 `state @e preset zero_g` 只影响当前选中的实体。
 - `custom <value> mps2` 按 m/s² 设置重力（如 `3.71 mps2` 等价于火星）；不写 `mps2` 时数值是相对地球的倍率。
 - `zone add <id> <x> <y> <z> <radius> ...` 在当前维度创建（或替换）重力区域；区域优先级直接写数字（带 `options` 时写在选项串末尾），`zone list/remove/clear` 管理区域。
+- 随机重力小游戏：`/gravityphysicslib shuffle start [seconds]` 在已启用重力的存档中随机启用一个预设并开始倒计时（默认 300 秒）；`pause` 冻结当前预设与倒计时，`resume` 继续，`stop` 停止并立即把全局默认恢复为 `earth`，`status` 查看状态。小游戏使用全局默认层，已有的维度默认、实体状态、区域或 `GravityProvider` 若优先级更高仍会覆盖它。
 - 物理选项新增 `terminal=<0..1000|inherit>`，按格/tick 限制最大下落速度；未写时继承全局 `terminalVelocity`，`0` 表示禁用。
 - 命令的参数、选项串（`options drag=...` 等）和更多示例见 **[COMMANDS.md](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/COMMANDS.md)**。
 - 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度、零重力推力、零重力生物自主漂移开关、零重力视觉翻滚开关（`zeroGravityTumbling`）、玩家相机翻滚开关（`zeroGravityCameraRoll`，默认关闭；旧配置首次加载会自动迁移为关闭）、零重力解除上下视角限制开关（`zeroGravityUnlimitedLook`，默认开启）、敌对生物主动索敌开关与范围（`zeroGravityMobAggro`、`zeroGravityMobAggroRange`）、生物三维寻路开关（`zeroGravityMobPathfinding`）、玩家滚转自动回正开关（`zeroGravityPlayerSelfStabilize`，默认开启）、滚转阻尼与角速度上限（`zeroGravitySpinDamping` 默认 0.85、`zeroGravitySpinMaxSpeed` 默认 3.0°/tick）、终端速度和自定义预设；修改后执行 `/gravityphysicslib reload`。Fabric 客户端安装 ModMenu 后也可从模组列表打开图形配置界面；该界面修改客户端本地的 `config/gravityphysicslib.json`，单人游戏保存时会热重载集成服务端，多人服务器需在服务端修改配置并执行 reload。

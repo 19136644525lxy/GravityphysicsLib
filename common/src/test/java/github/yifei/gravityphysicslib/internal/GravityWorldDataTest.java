@@ -47,6 +47,7 @@ class GravityWorldDataTest {
         assertNull(decoded.getGlobalDefault());
         assertTrue(decoded.getDimensionDefaults().isEmpty());
         assertTrue(decoded.getEntityStates().isEmpty());
+        assertEquals(GravityWorldData.ShuffleData.stopped(), decoded.getShuffle());
     }
 
     @Test
@@ -87,6 +88,24 @@ class GravityWorldDataTest {
 
         assertEquals(options, decoded.getGlobalDefault().toState(0).options());
         assertEquals(options, decoded.getEntityStates().get("entity").get(7).toState().options());
+    }
+
+    @Test
+    void shuffleStateSurvivesTheCodecRoundTrip() {
+        GravityWorldData data = new GravityWorldData();
+        GravityWorldData.ShuffleData shuffle =
+                new GravityWorldData.ShuffleData(true, true, 120, 1300, "moon");
+        data.setShuffle(shuffle);
+
+        Tag encoded = GravityWorldData.CODEC.encodeStart(NbtOps.INSTANCE, data).getOrThrow();
+        GravityWorldData decoded = GravityWorldData.CODEC.parse(NbtOps.INSTANCE, encoded).getOrThrow();
+
+        assertEquals(shuffle, decoded.getShuffle());
+        assertTrue(decoded.getShuffle().running());
+        assertTrue(decoded.getShuffle().paused());
+        assertEquals(120, decoded.getShuffle().intervalSeconds());
+        assertEquals(1300, decoded.getShuffle().ticksRemaining());
+        assertEquals("moon", decoded.getShuffle().currentPreset());
     }
 
     @Test

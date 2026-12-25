@@ -30,6 +30,11 @@
 | `/gravityphysicslib zone add <id> <x> <y> <z> <radius> custom <value> [mps2] [options <opts>] [priority]` | 用自定义重力创建/替换当前维度的球形重力区域 |
 | `/gravityphysicslib zone remove <id>` | 移除当前维度指定 id 的区域 |
 | `/gravityphysicslib zone clear` | 清除当前维度的全部区域 |
+| `/gravityphysicslib shuffle start [seconds]` | 启动随机重力预设小游戏；未启用重力时提示开启；`seconds` 默认 300，范围 1–86400 |
+| `/gravityphysicslib shuffle pause` | 暂停随机切换，保留当前预设与剩余时间 |
+| `/gravityphysicslib shuffle resume` | 从暂停处继续倒计时 |
+| `/gravityphysicslib shuffle stop` | 关闭小游戏并立即恢复地球重力 |
+| `/gravityphysicslib shuffle status` | 查看小游戏运行/暂停状态、当前预设、间隔与剩余时间 |
 
 所有 `preset <name>` 的 `name` 都支持 Tab 补全，候选来自内置预设以及 `config/gravityphysicslib.json` 中定义的 `presets`，执行 `/gravityphysicslib reload` 后补全列表会同步更新。`zone remove <id>` 会补全当前维度已有的区域 id。
 
@@ -99,7 +104,46 @@
 /gravityphysicslib zone list
 /gravityphysicslib zone remove lunar
 /gravityphysicslib zone clear
+/gravityphysicslib shuffle start
+/gravityphysicslib shuffle start 120
+/gravityphysicslib shuffle status
+/gravityphysicslib shuffle pause
+/gravityphysicslib shuffle resume
+/gravityphysicslib shuffle stop
 ```
+
+## 随机重力预设小游戏
+
+先在本存档执行 `/gravityphysicslib enable confirm` 启用现实重力，然后执行 `/gravityphysicslib shuffle start [seconds]`：
+
+- `seconds` 是可选的切换间隔（秒），默认 **300**（5 分钟），允许范围 **1–86400**；不写时使用 300。
+- 启动后立即从所有内置预设与 `config/gravityphysicslib.json` 中的自定义预设里随机选一个作为全局默认层，并在之后每隔指定秒数再随机切换；候选多于一个时不会连续选中同一个预设。
+- 每次启动和切换都会向所有在线玩家广播当前预设名与加速度；预设名使用可翻译文本，每位玩家按自己的客户端语言显示中文或英文；自定义预设没有翻译时回退显示其英文 id（颜色使用默认粉色）。
+- `pause` 只冻结倒计时，不会切换下一个预设，也不会改变当前重力；`resume` 从暂停前的剩余时间继续。暂停期间 `status` 会明确显示已暂停状态。
+- `stop` 会清除小游戏状态并立即把**全局默认重力**设为地球（`earth`）；不会清除维度默认、实体状态、重力区域或 `GravityProvider`。
+- `/gravityphysicslib shuffle status` 显示运行状态、当前预设、切换间隔和剩余秒数；小游戏状态保存在 `data/gravityphysicslib/world.dat`，重启服务器后会继续。
+- 若存档尚未启用现实重力，执行任意 `shuffle` 子命令只会显示一条带颜色的“请开启重力”提示，并附带可点击的 `[点击开启重力]`（执行 `/gravityphysicslib enable confirm`）；不会启动小游戏，也不会修改存档重力。
+- 小游戏通过全局默认层生效；若已有更高优先级的维度默认、实体级状态、区域或 provider，这些覆盖规则仍然优先生效（见“实体级状态、区域与默认层”）。
+
+预设中英文显示名与颜色映射（颜色为 RGB 十六进制）：
+
+| 预设 id | 中文名 | English | 颜色 |
+|---|---|---|---|
+| `vanilla` | 原版 | Vanilla | `#AAAAAA` |
+| `earth` | 地球 | Earth | `#55FF55` |
+| `moon` | 月球 | Moon | `#E6E6FA` |
+| `mars` | 火星 | Mars | `#FF7043` |
+| `jupiter` | 木星 | Jupiter | `#FFB000` |
+| `mercury` | 水星 | Mercury | `#9FA8B8` |
+| `venus` | 金星 | Venus | `#FFC0CB` |
+| `sun` | 太阳 | Sun | `#FFFF55` |
+| `saturn` | 土星 | Saturn | `#D8C48A` |
+| `uranus` | 天王星 | Uranus | `#66E0E0` |
+| `neptune` | 海王星 | Neptune | `#5B8CFF` |
+| `pluto` | 冥王星 | Pluto | `#B39DDB` |
+| `zero_g` | 零重力 | Zero-G | `#55FFFF` |
+
+语言文件位于 `common/src/main/resources/assets/gravityphysicslib/lang/en_us.json` 与 `zh_cn.json`；显示名键为 `gravityphysicslib.preset.<id>`，小游戏提示键以 `gravityphysicslib.command.shuffle.` 开头。
 
 ## 查询与重载
 
@@ -118,7 +162,7 @@
 - **零重力生物寻路、追踪与主动索敌**：若 `Mob` 已有原版 AI 目标，或配置 `zeroGravityMobAggro=true`（默认）时敌对生物（`Enemy`）在 `zeroGravityMobAggroRange`（默认 24 格，范围 4–64）内主动找到可攻击玩家并设置目标，目标存活、非旁观、同维度且距离不超过 32 格即可追踪。开启 `zeroGravityMobPathfinding=true`（默认）时，以目标中心所在格为终点执行有界 6 邻域三维 A*（每 tick 全局最多 8 次寻路，单次最多 256 节点/48 格距离，缓存 10 tick，目标移动超过 1 格失效）；否则沿目标中心方向直追。实际前进方向仍会经过 `ClipContext.Block.COLLIDER` 的短距离避障探测；距目标中心不超过 0.75 格时停止推进。移动类型由 `FlyingPathNavigation`/`WaterBoundPathNavigation` 判断。
 - **零重力姿态与视觉效果**：服务端为每个零重力活体维护姿态角和角速度。生物使用 `ZeroGravitySpin`（低阻尼 `0.999`、最大角速度 `4.5°/tick`、俯仰在 ±60° 反弹，初始自转、输入和转向产生力矩），并把移动/目标方向的 yaw/pitch（±80°）写入实体朝向；玩家不写实体 `yRot/xRot`，改用 `ZeroGravityOrientation` 四元数滚转姿态（`Pose(x,y,z,w,wx,wy,wz)`），服务端只维护绕本地 Z 轴的滚转 `wz`，初始无自动角速度；服务端每 tick 读取 A/D 横移输入，经 `stepPlayerRoll` 施加滚转角加速度（持续按住可连续 360° 旋转），松手后按 `zeroGravitySpinDamping`（默认 `0.85`，0.5–1.0）减速并在 `zeroGravityPlayerSelfStabilize=true`（默认）时自动回正，`zeroGravitySpinMaxSpeed`（默认 `3.0°/tick`，0.5–10）限制角速度；关闭自稳时松手仅减速、保留当前角度。渲染时玩家第三人称模型读取 `clientOrientation`，由 `LivingEntityRendererMixin` 取插值视角 `state.xRot`（pitch）和 `state.yRot`（`wrapDegrees(headYaw - bodyRot)`），构造 `ZeroGravityOrientation.fromEuler(-state.xRot, -state.yRot, roll)` 四元数并整体旋转，因此在任意 pitch/yaw 下模型都对应当前视角，不再自动单轴循环翻滚；`PlayerModel` 清除头部视角旋转以免双倍，并保留四肢惯性摆动。玩家四元数与角速度（以及生物欧拉姿态与角速度）每 10 tick 经同步载荷发送，客户端按实际经过时间外推最多 10 tick 并对四元数/角度做帧时间平滑；没有同步数据时玩家 roll 为 0，不再回退 UUID 确定性自动翻滚。模型姿态围绕模型中心应用（`zeroGravityTumbling` 默认开启，可关闭）。玩家失重且存活、非旁观/乘客/睡眠/鞘翅/水/熔岩/创造飞行时，`zeroGravityUnlimitedLook`（默认开启，设为 `false` 恢复原版 ±90° 限制）经 `EntityMixin` 绕过 `Entity.setXRot`/`turn`/`absSnapRotationTo` 的俯仰夹取，并对包裹角度按最近角解包以保持连续 360° 俯仰；鼠标 yaw/pitch 仍由玩家控制，服务端位置/旋转包同步同一连续角度。开启 `zeroGravityCameraRoll`（默认关闭，设为 `true` 开启）后，客户端相机在 `Camera.extractRenderState` 末尾只按 A/D 横移计算最多 ±12° 的目标侧倾并平滑叠加到相机朝向与视图矩阵；相机 yaw/pitch 始终由鼠标控制，不再与自动模型翻滚耦合。相机侧倾只改变本地相机姿态，不改变碰撞箱、玩家移动方向或服务器物理。
 - **边界**：三维寻路是有限预算的 6 邻域 A*，不是无限范围的原版寻路 AI；翻滚与姿态不改变碰撞箱/实体碰撞物理，相机侧倾仅是本地视觉；主动索敌目前仅对 `Enemy` 生效。四元数姿态与角速度同步、客户端外推、玩家三维视角跟随与滚转手感、ModMenu 配置界面与主动索敌的多人表现仍需实机验收。
-- 实体级 `state` 的选项、默认层、持续时间与重力区域会随存档写入 `data/gravityphysicslib/world.dat`；实体状态是否持久化受配置 `persistentEntityStates` 控制。区域按维度保存，旧存档缺少区域字段时按空处理。
+- 实体级 `state` 的选项、默认层、持续时间、重力区域与随机重力小游戏状态会随存档写入 `data/gravityphysicslib/world.dat`；实体状态是否持久化受配置 `persistentEntityStates` 控制。区域按维度保存，旧存档缺少区域字段时按空处理；小游戏状态在重启后继续运行。
 - 当前维度存在区域时，该维度的有效重力状态最多缓存 1 tick，跨区域边界最迟在 1 tick 内切换；区域新增/移除/清空仍会立即清空缓存并刷新实体。没有区域时使用 `cacheTtlTicks`（默认 20 tick）。
 - 修改实体状态会触发 API 的 `GravityChangeEvent`；被事件取消时命令仍会报告应用数量，但实际状态不变。
 - 命令只对当前已加载的实体生效。要让之后生成的实体也生效，请使用 `default` 层或覆盖生成位置的 `zone`。

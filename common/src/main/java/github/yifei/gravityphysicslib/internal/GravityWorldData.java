@@ -192,6 +192,47 @@ public final class GravityWorldData extends SavedData {
         }
     }
 
+    /** Saved state of the random gravity preset game. */
+    public record ShuffleData(boolean running, boolean paused, int intervalSeconds,
+                              int ticksRemaining, String currentPreset) {
+        public static final Codec<ShuffleData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.BOOL.optionalFieldOf("running", false).forGetter(ShuffleData::running),
+                Codec.BOOL.optionalFieldOf("paused", false).forGetter(ShuffleData::paused),
+                Codec.INT.optionalFieldOf("intervalSeconds", GravityShuffle.DEFAULT_INTERVAL_SECONDS)
+                        .forGetter(ShuffleData::intervalSeconds),
+                Codec.INT.optionalFieldOf("ticksRemaining", 0).forGetter(ShuffleData::ticksRemaining),
+                Codec.STRING.optionalFieldOf("currentPreset", "").forGetter(ShuffleData::currentPreset)
+        ).apply(instance, ShuffleData::new));
+
+        public ShuffleData {
+            intervalSeconds = GravityShuffle.clampInterval(intervalSeconds);
+            ticksRemaining = Math.max(0, Math.min(
+                    intervalSeconds * GravityShuffle.TICKS_PER_SECOND, ticksRemaining));
+            currentPreset = GravityPresetDisplay.normalize(currentPreset);
+            if (!running) {
+                paused = false;
+                ticksRemaining = 0;
+                currentPreset = "";
+            } else if (currentPreset.isEmpty()) {
+                running = false;
+                paused = false;
+                ticksRemaining = 0;
+            }
+        }
+
+        public static ShuffleData stopped() {
+            return new ShuffleData(false, false, GravityShuffle.DEFAULT_INTERVAL_SECONDS, 0, "");
+        }
+
+        public ShuffleData withPaused(boolean paused) {
+            return new ShuffleData(running, paused, intervalSeconds, ticksRemaining, currentPreset);
+        }
+
+        public ShuffleData withTicksRemaining(int ticksRemaining) {
+            return new ShuffleData(running, paused, intervalSeconds, ticksRemaining, currentPreset);
+        }
+    }
+
     // NBT compound keys must be strings, so the runtime integer priority keys
     // are encoded as decimal strings and parsed back on load.
     private static final Codec<Map<String, Map<Integer, StoredState>>> STATES_CODEC =
@@ -212,7 +253,9 @@ public final class GravityWorldData extends SavedData {
             DIMENSION_DEFAULTS_CODEC.optionalFieldOf("dimensionDefaults", Map.of())
                     .forGetter(GravityWorldData::getDimensionDefaults),
             ZONES_CODEC.optionalFieldOf("zones", Map.of())
-                    .forGetter(GravityWorldData::getZones)
+                    .forGetter(GravityWorldData::getZones),
+            ShuffleData.CODEC.optionalFieldOf("shuffle", ShuffleData.stopped())
+                    .forGetter(GravityWorldData::getShuffle)
     ).apply(instance, GravityWorldData::new));
 
     // Must stay after CODEC: static fields initialize in source order.
@@ -228,6 +271,7 @@ public final class GravityWorldData extends SavedData {
     private StoredDefault globalDefault;
     private final Map<String, StoredDefault> dimensionDefaults = new HashMap<>();
     private final Map<String, Map<String, StoredZone>> zones = new HashMap<>();
+    private ShuffleData shuffle = ShuffleData.stopped();
 
     GravityWorldData() {
     }
@@ -236,7 +280,8 @@ public final class GravityWorldData extends SavedData {
                              Map<String, Map<Integer, StoredState>> states,
                              Optional<StoredDefault> globalDefault,
                              Map<String, StoredDefault> dimensionDefaults,
-                             Map<String, Map<String, StoredZone>> zones) {
+                             Map<String, Map<String, StoredZone>> zones,
+                             ShuffleData shuffle) {
         this.active = active;
         states.forEach((uuid, byPriority) ->
                 this.entityStates.put(uuid, new HashMap<>(byPriority == null ? Map.of() : byPriority)));
@@ -259,6 +304,7 @@ public final class GravityWorldData extends SavedData {
                 }
             }
         });
+        this.shuffle = shuffle == null ? ShuffleData.stopped() : shuffle;
     }
 
     public boolean isActive() {
@@ -283,6 +329,18 @@ public final class GravityWorldData extends SavedData {
     public void setGlobalDefault(StoredDefault state) {
         if (!Objects.equals(globalDefault, state)) {
             globalDefault = state;
+            setDirty();
+        }
+    }
+
+    public ShuffleData getShuffle() {
+        return shuffle;
+    }
+
+    public void setShuffle(ShuffleData shuffle) {
+        ShuffleData normalized = shuffle == null ? ShuffleData.stopped() : shuffle;
+        if (!Objects.equals(this.shuffle, normalized)) {
+            this.shuffle = normalized;
             setDirty();
         }
     }

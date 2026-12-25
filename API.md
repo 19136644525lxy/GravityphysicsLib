@@ -485,7 +485,7 @@ gravity.setEntityState(entity, moon, 20);
 
 ## 12. 持久化与缓存
 
-- 存档数据：`data/gravityphysicslib/world.dat`（`GravityWorldData`）保存激活标志、实体级状态（按实体 UUID 与优先级键）、全局默认层、各维度默认层、各维度的重力区域。默认层、实体状态、预设与区域都保存其物理选项（含终端速度）；无法识别的选项按继承处理。
+- 存档数据：`data/gravityphysicslib/world.dat`（`GravityWorldData`）保存激活标志、实体级状态（按实体 UUID 与优先级键）、全局默认层、各维度默认层、各维度的重力区域以及随机重力小游戏状态（`shuffle`：是否运行、是否暂停、间隔秒数、剩余 tick、当前预设 id）。默认层、实体状态、预设与区域都保存其物理选项（含终端速度）；无法识别的选项按继承处理。
 - 实体级状态的持久化受 `persistentEntityStates` 控制：关闭时状态只保存在内存中，服务器停止/重启时丢失。
 - 激活标志不可逆：一旦激活，`activate` 无操作并返回 `false`，不存在关闭 API 或命令。
 - 有效重力按实体缓存（默认 20 tick，可通过 `cacheTtlTicks` 配置）。当前维度存在区域时该维度的缓存 TTL 上限为 1 tick，使跨区域边界最多延迟 1 tick 生效；没有区域时按 `cacheTtlTicks` 缓存。实体被卸载/离开后缓存会保留到 TTL 或实体再次查询时的实例校验失败，并在定时扫描中被清理。
@@ -505,9 +505,14 @@ gravity.setEntityState(entity, moon, 20);
 /gravityphysicslib state @e custom 3.71 mps2 options terminal=0.5 5
 /gravityphysicslib zone add lunar 100 64 0 24 preset moon options terminal=0.3 10
 /gravityphysicslib reload
+/gravityphysicslib shuffle start 300
+/gravityphysicslib shuffle status
+/gravityphysicslib shuffle pause
+/gravityphysicslib shuffle resume
+/gravityphysicslib shuffle stop
 ```
 
-命令与 API 共用同一服务端状态，通过命令设置的状态可以立刻在 API 中读到。
+命令与 API 共用同一服务端状态，通过命令设置的状态可以立刻在 API 中读到。随机重力小游戏以全局默认层写入/轮流切换预设（默认 300 秒，范围 1–86400 秒），暂停冻结倒计时，关闭会立即把全局默认恢复为 `GravityPresets.EARTH`；它不会覆盖维度默认、实体级状态、区域或 `GravityProvider` 的更高优先级。小游戏状态保存在 `GravityWorldData` 中并随存档恢复；显示名和颜色由语言文件、`GravityPresetDisplay` 提供，广播使用 `PlayerList.broadcastSystemMessage` 发送给所有在线玩家。
 
 ## 14. 客户端限制与已知限制
 
