@@ -2,7 +2,7 @@
 
 # GravityPhysicsLib
 
-**面向 Minecraft 26.4 的现实重力系统与 API 模组**，同时支持 **Fabric** 与 **NeoForge**，以 Architectury API 作为跨平台底座。它把“现实重力”作为一套可配置、可扩展、可持久化的实体物理层提供给玩家和其他模组：玩家、生物、掉落物、投射物等实体都能按统一的重力倍率运动。
+**面向 Minecraft 的现实重力系统与 API 模组**，以 Architectury API 作为跨平台底座，目前提供 **Fabric** 与 **NeoForge** 支持，后续会持续适配更多 Minecraft 版本。它把“现实重力”作为一套可配置、可扩展、可持久化的实体物理层提供给玩家和其他模组：玩家、生物、掉落物、投射物等实体都能按统一的重力倍率运动。
 
 > **当前版本：`0.1.0-alpha`（测试分发）**。
 
@@ -53,6 +53,8 @@ flowchart TD
 - **持久化与配置**：存档数据保存在 `world.dat`（含实体状态、默认层、重力区域与随机重力小游戏状态），JSON 配置位于 `config/gravityphysicslib.json`，可通过 `/gravityphysicslib reload` 热重载。
 
 ## 环境要求
+
+> 以下为当前 `0.1.0-alpha` 版本的适配环境；后续新增的 Minecraft 版本会在此补充。
 
 - Minecraft **26.4**；Java **25**。
 - Fabric：Fabric Loader `>=0.20.1`、Fabric API `0.169.4+26.4`、Architectury API `>=23.2.3 <24.0.0`；配置界面为可选功能，需要另行安装 ModMenu（22.x）。
@@ -140,7 +142,7 @@ API 文档（含依赖坐标、所有方法、优先级/默认层、Provider/事
 
 ## 从源码构建
 
-需要 Java 25 和项目自带的 Gradle Wrapper：
+当前 26.4 适配版本需要 Java 25 和项目自带的 Gradle Wrapper：
 
 ```bash
 # Windows: gradlew.bat build
