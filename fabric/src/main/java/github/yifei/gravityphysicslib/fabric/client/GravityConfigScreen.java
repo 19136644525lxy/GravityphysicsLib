@@ -33,6 +33,12 @@ public final class GravityConfigScreen extends Screen {
     private static final int TAB_MOBS = 1;
     private static final int TAB_TUNING = 2;
 
+    private enum ResetOverlay {
+        NONE,
+        CONFIRM,
+        SUMMARY
+    }
+
     private static final int TAB_COUNT = 3;
     private static final int MAX_CONTENT_WIDTH = 420;
     private static final int ROW_HEIGHT = 24;
@@ -60,7 +66,7 @@ public final class GravityConfigScreen extends Screen {
     private int noticeAccentColor = NOTICE_ACCENT_INFO;
     private int noticeTextColor = NOTICE_TEXT_INFO;
     private long noticeExpiresAt;
-    private boolean showResetSummary;
+    private ResetOverlay resetOverlay = ResetOverlay.NONE;
     private List<Component> resetSummaryItems = List.of();
 
     private int contentX() {
@@ -90,14 +96,32 @@ public final class GravityConfigScreen extends Screen {
     protected void init() {
         int x = this.contentX();
         int width = this.contentWidth();
-        if (this.showResetSummary) {
+        if (this.resetOverlay != ResetOverlay.NONE) {
             this.warningY = 0;
             this.warningHeight = 0;
+            int buttonY = this.height - 26;
+            if (this.resetOverlay == ResetOverlay.CONFIRM) {
+                int gap = 8;
+                int buttonWidth = Math.min(180, Math.max(40, (width - gap) / 2));
+                int left = (this.width - (buttonWidth * 2 + gap)) / 2;
+                this.addRenderableWidget(Button.builder(
+                                Component.translatable(
+                                        "gravityphysicslib.config.reset.confirm.action"),
+                                button -> this.confirmResetDefaults())
+                        .bounds(left, buttonY, buttonWidth, 20)
+                        .build());
+                this.addRenderableWidget(Button.builder(
+                                Component.translatable("gravityphysicslib.config.cancel"),
+                                button -> this.dismissResetOverlay())
+                        .bounds(left + buttonWidth + gap, buttonY, buttonWidth, 20)
+                        .build());
+                return;
+            }
             int backWidth = Math.min(180, Math.max(80, width / 2));
             this.addRenderableWidget(Button.builder(
                             Component.translatable("gravityphysicslib.config.reset.back"),
-                            button -> this.dismissResetSummary())
-                    .bounds((this.width - backWidth) / 2, this.height - 26, backWidth, 20)
+                            button -> this.dismissResetOverlay())
+                    .bounds((this.width - backWidth) / 2, buttonY, backWidth, 20)
                     .build());
             return;
         }
@@ -186,7 +210,7 @@ public final class GravityConfigScreen extends Screen {
         int buttonWidth = Math.max(40, (width - buttonGap * 2) / 3);
         this.addRenderableWidget(Button.builder(
                         Component.translatable("gravityphysicslib.config.reset"),
-                        button -> this.resetDefaults())
+                        button -> this.requestResetDefaults())
                 .bounds(x, buttonY, buttonWidth, 20)
                 .build());
         this.addRenderableWidget(Button.builder(
@@ -212,9 +236,13 @@ public final class GravityConfigScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics) {
         super.extractRenderState(graphics);
-        if (this.showResetSummary) {
+        if (this.resetOverlay != ResetOverlay.NONE) {
             graphics.fill(0, 0, this.width, this.height - 28, 0xE60A1322);
-            this.renderResetSummary(graphics);
+            if (this.resetOverlay == ResetOverlay.CONFIRM) {
+                this.renderResetConfirmation(graphics);
+            } else {
+                this.renderResetSummary(graphics);
+            }
             return;
         }
         graphics.centeredText(this.font, this.title, this.width / 2, 10, 0xFFF8FAFC);
@@ -267,11 +295,20 @@ public final class GravityConfigScreen extends Screen {
                 maxTextWidth, this.noticeTextColor);
     }
 
-    private void resetDefaults() {
+    private void requestResetDefaults() {
+        this.clearNotice();
+        this.resetSummaryItems = List.of();
+        this.resetOverlay = ResetOverlay.CONFIRM;
+        this.rebuildWidgets();
+    }
+
+    private void confirmResetDefaults() {
         List<String> changed = GravityConfig.resetUiOptionsToDefaults(this.data);
-        this.notice = null;
-        this.noticeExpiresAt = 0L;
+        this.clearNotice();
         if (changed.isEmpty()) {
+            this.resetOverlay = ResetOverlay.NONE;
+            this.resetSummaryItems = List.of();
+            this.rebuildWidgets();
             this.showNotice(Component.translatable(
                             "gravityphysicslib.config.notice.defaults_already"),
                     NOTICE_ACCENT_NOTICE, NOTICE_TEXT_NOTICE);
@@ -282,14 +319,54 @@ public final class GravityConfigScreen extends Screen {
             items.add(Component.translatable("gravityphysicslib.config." + key));
         }
         this.resetSummaryItems = List.copyOf(items);
-        this.showResetSummary = true;
+        this.resetOverlay = ResetOverlay.SUMMARY;
         this.rebuildWidgets();
     }
 
-    private void dismissResetSummary() {
-        this.showResetSummary = false;
+    private void dismissResetOverlay() {
+        this.resetOverlay = ResetOverlay.NONE;
         this.resetSummaryItems = List.of();
         this.rebuildWidgets();
+    }
+
+    private void clearNotice() {
+        this.notice = null;
+        this.noticeExpiresAt = 0L;
+    }
+
+    /**
+     * Asks before touching the draft, so a stray click cannot discard edits.
+     * The result is still only a draft until the player explicitly saves.
+     */
+    private void renderResetConfirmation(GuiGraphicsExtractor graphics) {
+        int x = this.contentX();
+        int width = this.contentWidth();
+        int innerWidth = width - 20;
+        Component heading = Component.translatable(
+                "gravityphysicslib.config.reset.confirm.title");
+        Component message = Component.translatable(
+                "gravityphysicslib.config.reset.confirm.message");
+        Component detail = Component.translatable(
+                "gravityphysicslib.config.reset.confirm.detail");
+        int messageLines = Math.max(1, this.font.split(message, innerWidth).size());
+        int detailLines = Math.max(1, this.font.split(detail, innerWidth).size());
+        int cardHeight = 10 + 9 + 5 + messageLines * 9 + 6 + detailLines * 9 + 10;
+        int buttonY = this.height - 26;
+        int availableTop = 6;
+        int availableBottom = buttonY - 4;
+        int top = availableTop + Math.max(0,
+                (availableBottom - availableTop - cardHeight) / 2);
+
+        fillRounded(graphics, x, top, width, cardHeight, 6, 0xFFF59E0B);
+        fillRounded(graphics, x + 1, top + 1, width - 2, cardHeight - 2, 5, 0xFF241B10);
+
+        int y = top + 10;
+        graphics.text(this.font, heading, x + (width - this.font.width(heading)) / 2, y,
+                0xFFFFD58A, true);
+        y += 9 + 5;
+        graphics.textWithWordWrap(this.font, message, x + 10, y, innerWidth, 0xFFFDE68A);
+        y += messageLines * 9 + 6;
+        graphics.textWithWordWrap(this.font, detail, x + 10, y, innerWidth, 0xFFCBD5E1);
     }
 
     /**
@@ -343,8 +420,8 @@ public final class GravityConfigScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (this.showResetSummary) {
-            this.dismissResetSummary();
+        if (this.resetOverlay != ResetOverlay.NONE) {
+            this.dismissResetOverlay();
             return;
         }
         Minecraft.getInstance().setScreenAndShow(this.parent);

@@ -8,6 +8,10 @@
   "authors": [
     "yifei"
   ],
+  "contact": {
+    "homepage": "https://github.com/19136644525lxy/GravityphysicsLib",
+    "issues": "https://github.com/19136644525lxy/GravityphysicsLib/issues"
+  },
   "environment": "*",
   "entrypoints": {
     "main": [
