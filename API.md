@@ -485,7 +485,7 @@ gravity.setEntityState(entity, moon, 20);
 - 省略的选项字段和 `"inherit"` 都表示继承全局配置；无法识别的选项名警告并按继承处理。
 - 配置值会在启动时加载并写回规范化后的 JSON；修改配置文件后执行 `/gravityphysicslib reload`。
 - 配置文件包含内部版本号 `configVersion`（当前为 `5`）；低于 `2` 的旧配置会把 `zeroGravityCameraRoll` 迁移为 `false`，低于 `3` 的旧配置会把 `zeroGravityPlayerSelfStabilize`、`zeroGravitySpinDamping`、`zeroGravitySpinMaxSpeed` 重置为 `true`/`0.85`/`3.0`，低于 `4` 的旧配置会把 `zeroGravityUnlimitedLook` 迁移为 `true`，低于 `5` 的旧配置会把 `zeroGravityCameraRoll` 迁移为 `true`（启用第一人称相机跟随全身姿态）并写回版本 5。
-- Fabric 客户端安装 ModMenu 后，模组列表会提供配置界面（`GravityPhysicsLibModMenu` / `GravityConfigScreen`）。界面操作配置数据的深拷贝，保存时通过 `GravityConfig.copyData`/`applyData` 写回 `config/gravityphysicslib.json`、强制 `configVersion=5` 并刷新内存设置；单人游戏会对集成服务端调用 `GravityManager.reloadConfig` 热重载，多人服务器只修改本地客户端配置文件，仍需在服务端修改并执行 `/gravityphysicslib reload`。界面当前提供模型翻滚（全身姿态）、第一人称相机跟随全身姿态（红色眩晕提示）、解除上下视角限制开关（零重力与鞘翅滑翔）、松手制动余转（不回正）、自主漂移、主动索敌、三维寻路开关，以及推力、离地速度、索敌范围、滚转阻尼（0.5–1.0）、滚转角速度上限（0.5–10°/tick）滑块；预设编辑仍通过 JSON 或命令完成。
+- Fabric 客户端安装 ModMenu 后，模组列表会提供配置界面（`GravityPhysicsLibModMenu` / `GravityConfigScreen`）。界面操作配置数据的深拷贝，保存时通过 `GravityConfig.copyData`/`applyData` 写回 `config/gravityphysicslib.json`、强制 `configVersion=5` 并刷新内存设置；单人游戏会对集成服务端调用 `GravityManager.reloadConfig` 热重载，多人服务器只修改本地客户端配置文件，仍需在服务端修改并执行 `/gravityphysicslib reload`。新版界面采用居中卡片式布局与三个页签：“姿态与视角”提供模型翻滚（全身姿态）、第一人称相机跟随全身姿态、松手制动余转（不回正）与解除上下视角限制（零重力与鞘翅滑翔），开启相机跟随时显示琥珀色警示卡；“生物”提供自主漂移、主动索敌、三维寻路与索敌范围（4–64 格）；“操控参数”提供推力（0–1）、离地速度（0–1）、滚转阻尼（0.5–1.0）与滚转角速度上限（0.5–10°/tick）。所有开关改为自绘的整行可点击胶囊开关（不使用复选框），滑块统一为主题化卡片样式并实时显示数值，支持鼠标与键盘操作；切换页签不会丢失尚未保存的修改。预设编辑仍通过 JSON 或命令完成。
 
 自定义预设示例：
 
