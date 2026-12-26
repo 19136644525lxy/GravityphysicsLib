@@ -27,7 +27,7 @@ class GravityConfigTest {
     }
 
     @Test
-    void missingConfigIsCreatedWithDefaults() {
+    void missingConfigIsCreatedWithDefaults() throws IOException {
         Path configDir = tempDir.resolve("missing");
 
         GravityConfig.load(configDir);
@@ -50,7 +50,7 @@ class GravityConfigTest {
         assertEquals(0.05, settings.zeroGravityThrust());
         assertTrue(settings.zeroGravityMobWander());
         assertTrue(settings.zeroGravityTumbling());
-        assertTrue(settings.zeroGravityCameraRoll());
+        assertFalse(settings.zeroGravityCameraRoll());
         assertTrue(settings.zeroGravityMobAggro());
         assertEquals(24.0, settings.zeroGravityMobAggroRange());
         assertTrue(settings.zeroGravityMobPathfinding());
@@ -58,6 +58,8 @@ class GravityConfigTest {
         assertEquals(0.85, settings.zeroGravitySpinDamping());
         assertEquals(3.0, settings.zeroGravitySpinMaxSpeed());
         assertTrue(settings.zeroGravityUnlimitedLook());
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"zeroGravityCameraRoll\": false"));
     }
 
     @Test
@@ -133,7 +135,7 @@ class GravityConfigTest {
     }
 
     @Test
-    void legacyConfigMigratesCameraFollowOn() throws IOException {
+    void legacyConfigKeepsCameraFollowOffAndMigratesOtherDefaults() throws IOException {
         Path configDir = tempDir.resolve("legacy");
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
@@ -144,7 +146,7 @@ class GravityConfigTest {
 
         GravityConfig.load(configDir);
 
-        assertTrue(GravityConfig.get().zeroGravityCameraRoll());
+        assertFalse(GravityConfig.get().zeroGravityCameraRoll());
         assertTrue(GravityConfig.get().zeroGravityPlayerSelfStabilize());
         assertEquals(0.85, GravityConfig.get().zeroGravitySpinDamping());
         assertEquals(3.0, GravityConfig.get().zeroGravitySpinMaxSpeed());
@@ -199,7 +201,7 @@ class GravityConfigTest {
     }
 
     @Test
-    void versionFourConfigEnablesCameraFollowButKeepsOtherChoices() throws IOException {
+    void versionFourConfigKeepsCameraFollowOffAndPreservesOtherChoices() throws IOException {
         Path configDir = tempDir.resolve("version-four");
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
@@ -218,13 +220,31 @@ class GravityConfigTest {
 
         GravityConfig.Settings settings = GravityConfig.get();
         assertFalse(settings.zeroGravityTumbling());
-        assertTrue(settings.zeroGravityCameraRoll());
+        assertFalse(settings.zeroGravityCameraRoll());
         assertFalse(settings.zeroGravityPlayerSelfStabilize());
         assertEquals(0.75, settings.zeroGravitySpinDamping());
         assertEquals(5.0, settings.zeroGravitySpinMaxSpeed());
         assertFalse(settings.zeroGravityUnlimitedLook());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
                 .contains("\"configVersion\": 5"));
+    }
+
+    @Test
+    void currentVersionPreservesExplicitCameraFollowChoice() throws IOException {
+        Path configDir = tempDir.resolve("version-five");
+        Files.createDirectories(configDir);
+        Files.writeString(configDir.resolve("gravityphysicslib.json"), """
+                {
+                  "configVersion": 5,
+                  "zeroGravityCameraRoll": true
+                }
+                """);
+
+        GravityConfig.load(configDir);
+
+        assertTrue(GravityConfig.get().zeroGravityCameraRoll());
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"zeroGravityCameraRoll\": true"));
     }
 
     @Test
@@ -342,12 +362,12 @@ class GravityConfigTest {
     }
 
     @Test
-    void resetUiOptionsRestoresOnlyScreenFieldsAndKeepsAdvancedData() {
+    void resetUiOptionsRestoresOnlyScreenFieldsAndKeepsAdvancedData() throws IOException {
         Path configDir = tempDir.resolve("ui-reset");
         GravityConfig.load(configDir);
         GravityConfig.Data data = GravityConfig.copyData();
         data.zeroGravityTumbling = false;
-        data.zeroGravityCameraRoll = false;
+        data.zeroGravityCameraRoll = true;
         data.zeroGravityPlayerSelfStabilize = false;
         data.zeroGravityUnlimitedLook = false;
         data.zeroGravityMobWander = false;
@@ -373,7 +393,7 @@ class GravityConfigTest {
                 "mob_wander", "mob_aggro", "mob_pathfinding", "aggro_range",
                 "thrust", "lift", "spin_damping", "spin_max_speed"), changed);
         assertTrue(data.zeroGravityTumbling);
-        assertTrue(data.zeroGravityCameraRoll);
+        assertFalse(data.zeroGravityCameraRoll);
         assertTrue(data.zeroGravityPlayerSelfStabilize);
         assertTrue(data.zeroGravityUnlimitedLook);
         assertTrue(data.zeroGravityMobWander);
@@ -395,5 +415,10 @@ class GravityConfigTest {
         assertTrue(GravityConfig.resetUiOptionsToDefaults(data).isEmpty());
         // The active configuration is untouched until the draft is saved.
         assertEquals(1.0, GravityConfig.get().defaultFactor());
+        // Saving the reset draft persists the opt-in camera setting as off.
+        GravityConfig.Settings saved = GravityConfig.applyData(data);
+        assertFalse(saved.zeroGravityCameraRoll());
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"zeroGravityCameraRoll\": false"));
     }
 }

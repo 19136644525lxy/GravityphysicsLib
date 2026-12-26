@@ -74,7 +74,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, zeroGravityMobWander, zeroGravityTumbling,
-                    true, true, 24.0, true, true, 0.85, 3.0, true);
+                    false, true, 24.0, true, true, 0.85, 3.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -97,7 +97,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, zeroGravityMobWander, true,
-                    true, true, 24.0, true, true, 0.85, 3.0, true);
+                    false, true, 24.0, true, true, 0.85, 3.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -119,7 +119,7 @@ public final class GravityConfig {
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, terminalVelocity,
                     zeroGravityThrust, true, true,
-                    true, true, 24.0, true, true, 0.85, 3.0, true);
+                    false, true, 24.0, true, true, 0.85, 3.0, true);
         }
 
         /** Backwards-compatible constructor used by older callers and tests. */
@@ -138,7 +138,7 @@ public final class GravityConfig {
             this(autoActivateForDependents, defaultFactor, dragMode, jumpMode, fallDamageMode,
                     chunkSkipEnabled, highSpeedThreshold, stopSpeedThreshold, stopTicks,
                     persistentEntityStates, cacheTtlTicks, zeroGravityLift, 0.0, 0.05, true, true,
-                    true, true, 24.0, true, true, 0.85, 3.0, true);
+                    false, true, 24.0, true, true, 0.85, 3.0, true);
         }
     }
 
@@ -169,7 +169,8 @@ public final class GravityConfig {
         public double zeroGravityThrust = 0.05;
         public boolean zeroGravityMobWander = true;
         public boolean zeroGravityTumbling = true;
-        public boolean zeroGravityCameraRoll = true;
+        /** Opt-in: rolling the first-person camera can cause motion sickness. */
+        public boolean zeroGravityCameraRoll = false;
         public boolean zeroGravityMobAggro = true;
         public double zeroGravityMobAggroRange = 24.0;
         public boolean zeroGravityMobPathfinding = true;
@@ -224,11 +225,8 @@ public final class GravityConfig {
             if (data.configVersion == null || data.configVersion < 4) {
                 data.zeroGravityUnlimitedLook = true;
             }
-            if (data.configVersion == null || data.configVersion < 5) {
-                // The camera option now follows the full-body attitude instead
-                // of adding a small strafe bank; enable it for existing saves.
-                data.zeroGravityCameraRoll = true;
-            }
+            // Version 5 keeps the schema unchanged. Camera-follow remains opt-in:
+            // explicitly saved choices are preserved and absent fields default to false.
             data.configVersion = CONFIG_VERSION;
         }
         writeConfig(data);

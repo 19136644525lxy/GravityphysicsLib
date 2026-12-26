@@ -91,7 +91,7 @@
   "gravityphysicslib.config.tumbling": "零重力翻滚",
   "gravityphysicslib.config.camera_roll": "第一人称相机跟随全身姿态",
   "gravityphysicslib.config.unlimited_look": "解除上下视角限制（零重力 / 鞘翅）",
-  "gravityphysicslib.config.camera_roll_warning": "开启后第一人称画面会随身体一起俯仰、偏航和滚转，可能引起眩晕；如不适可关闭此项。\n· 第一人称相机跟随全身姿态",
+  "gravityphysicslib.config.camera_roll_warning": "第一人称随身体俯仰、偏航和滚转，可能引起眩晕；可关闭此项。第一人称相机跟随全身姿态",
   "gravityphysicslib.config.mob_wander": "零重力生物自主漂移",
   "gravityphysicslib.config.mob_aggro": "敌对生物主动索敌",
   "gravityphysicslib.config.mob_pathfinding": "三维寻路",
