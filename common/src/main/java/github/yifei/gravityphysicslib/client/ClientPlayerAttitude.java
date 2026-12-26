@@ -1,0 +1,120 @@
+package github.yifei.gravityphysicslib.client;
+
+import dev.architectury.networking.NetworkManager;
+import github.yifei.gravityphysicslib.config.GravityConfig;
+import github.yifei.gravityphysicslib.internal.GravityManager;
+import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
+import github.yifei.gravityphysicslib.network.GravityOrientationPayload;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+
+/**
+ * Client-side owner of the local zero-gravity player's full 3D body attitude.
+ * Mouse look rotates the body around its local axes, strafing adds roll, and
+ * the resulting quaternion is shared by the model renderer and first-person
+ * camera without waiting for a server round trip. The same pose is streamed to
+ * the server every tick so other players see the identical orientation.
+ */
+public final class ClientPlayerAttitude implements GravityManager.ClientLookHandler {
+    public static final ClientPlayerAttitude INSTANCE = new ClientPlayerAttitude();
+
+    private LocalPlayer tracked;
+    private ZeroGravityOrientation.Pose pose;
+
+    private ClientPlayerAttitude() {
+    }
+
+    public void setHandler() {
+        GravityManager.INSTANCE.setClientLookHandler(this);
+    }
+
+    /** Whether the local player currently satisfies the zero-gravity pose rules. */
+    public boolean isEligible(Player player) {
+        return player != null
+                && GravityConfig.get().zeroGravityTumbling()
+                && GravityManager.INSTANCE.isPlayerPostureEligible(player);
+    }
+
+    /** Installs the local handler and starts from the player's current look direction. */
+    private void ensure(LocalPlayer player) {
+        if (tracked != player || pose == null) {
+            tracked = player;
+            pose = ZeroGravityOrientation.viewPose(player.getXRot(), player.getYRot());
+        }
+    }
+
+    /**
+     * Called from Entity.turn for the local player. Consumes the mouse delta
+     * as a local-axis yaw/pitch rotation of the whole body and immediately
+     * publishes the resulting forward direction to the entity so the vanilla
+     * camera and movement code agree with the new attitude.
+     */
+    @Override
+    public boolean handlePlayerTurn(Player player, float yawDelta, float pitchDelta) {
+        if (!(player instanceof LocalPlayer localPlayer)
+                || Minecraft.getInstance().player != localPlayer
+                || !isEligible(localPlayer)) {
+            return false;
+        }
+        if (!Float.isFinite(yawDelta) || !Float.isFinite(pitchDelta)) {
+            return true;
+        }
+        ensure(localPlayer);
+        pose = ZeroGravityOrientation.applyLookDelta(pose, yawDelta, pitchDelta);
+        applyEntityRotation(localPlayer);
+        return true;
+    }
+
+    /** Called at the tail of LocalPlayer.tick on the client main thread. */
+    public void tick(LocalPlayer player) {
+        if (player == null || !isEligible(player)) {
+            reset();
+            return;
+        }
+        ensure(player);
+        GravityConfig.Settings settings = GravityConfig.get();
+        double rollInput = 0.0;
+        if (player.input != null && player.input.keyPresses != null) {
+            rollInput = (player.input.keyPresses.left() ? 1.0 : 0.0)
+                    - (player.input.keyPresses.right() ? 1.0 : 0.0);
+        }
+        pose = ZeroGravityOrientation.stepFree(pose, rollInput,
+                settings.zeroGravitySpinDamping(), settings.zeroGravitySpinMaxSpeed(),
+                settings.zeroGravityPlayerSelfStabilize());
+        applyEntityRotation(player);
+        if (NetworkManager.canServerReceive(GravityOrientationPayload.TYPE)) {
+            NetworkManager.sendToServer(GravityOrientationPayload.of(pose));
+        }
+    }
+
+    /**
+     * World-space attitude for an entity being rendered, or null when this is
+     * not the locally controlled zero-gravity player.
+     */
+    public ZeroGravityOrientation.Pose currentPose(Entity entity) {
+        if (entity == null || entity != tracked || pose == null) {
+            return null;
+        }
+        if (!(entity instanceof Player player) || !isEligible(player)) {
+            return null;
+        }
+        return pose;
+    }
+
+    private void applyEntityRotation(LocalPlayer player) {
+        ZeroGravityOrientation.LookAngles look = ZeroGravityOrientation.lookAngles(pose);
+        float yaw = look.yawDegrees();
+        float pitch = look.pitchDegrees();
+        player.setYRot(yaw);
+        player.setXRot(pitch);
+        player.yRotO = yaw;
+        player.xRotO = pitch;
+    }
+
+    private void reset() {
+        tracked = null;
+        pose = null;
+    }
+}

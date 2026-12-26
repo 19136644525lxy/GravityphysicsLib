@@ -31,6 +31,8 @@ public abstract class LivingEntityRenderStateMixin implements TumbleRenderState 
     private float gravityphysicslib$tumbleSpinY;
     @Unique
     private float gravityphysicslib$tumbleSpinZ;
+    @Unique
+    private boolean gravityphysicslib$fullBodyPose;
 
     @Override
     public boolean gravityphysicslib$isTumbling() {
@@ -123,5 +125,15 @@ public abstract class LivingEntityRenderStateMixin implements TumbleRenderState 
         gravityphysicslib$tumbleSpinX = x;
         gravityphysicslib$tumbleSpinY = y;
         gravityphysicslib$tumbleSpinZ = z;
+    }
+
+    @Override
+    public boolean gravityphysicslib$isFullBodyPose() {
+        return gravityphysicslib$fullBodyPose;
+    }
+
+    @Override
+    public void gravityphysicslib$setFullBodyPose(boolean fullBodyPose) {
+        gravityphysicslib$fullBodyPose = fullBodyPose;
     }
 }

@@ -161,7 +161,7 @@ public final class GravityConfigScreen extends Screen {
             graphics.textWithWordWrap(this.font,
                     Component.translatable("gravityphysicslib.config.camera_roll_warning"),
                     contentX() + 2, this.cameraRollWarningY, contentWidth() - 4,
-                    0xFFFF5555);
+                    0xFFFFAA00);
         }
     }
 

@@ -139,6 +139,137 @@ class ZeroGravityOrientationTest {
         assertEquals(-10.0F, ZeroGravityOrientation.rollDegrees(wrapped), 0.05F);
     }
 
+    @Test
+    void viewPoseMatchesVanillaYawAndPitchConvention() {
+        ZeroGravityOrientation.Pose straight =
+                ZeroGravityOrientation.viewPose(0.0F, 0.0F);
+        ZeroGravityOrientation.LookAngles angles = ZeroGravityOrientation.lookAngles(straight);
+        assertEquals(0.0F, ZeroGravityTumble.wrapDegrees(angles.yawDegrees()), 0.02F);
+        assertEquals(0.0F, angles.pitchDegrees(), 0.02F);
+        assertEquals(0.0F, ZeroGravityOrientation.euler(straight).roll(), 0.02F);
+
+        ZeroGravityOrientation.LookAngles down =
+                ZeroGravityOrientation.lookAngles(ZeroGravityOrientation.viewPose(30.0F, 0.0F));
+        assertEquals(30.0F, down.pitchDegrees(), 0.02F);
+        assertEquals(0.0F, ZeroGravityTumble.wrapDegrees(down.yawDegrees()), 0.05F);
+
+        ZeroGravityOrientation.LookAngles left =
+                ZeroGravityOrientation.lookAngles(ZeroGravityOrientation.viewPose(-20.0F, 90.0F));
+        assertEquals(-20.0F, left.pitchDegrees(), 0.02F);
+        assertEquals(90.0F, ZeroGravityTumble.wrapDegrees(left.yawDegrees()), 0.02F);
+    }
+
+    @Test
+    void lookDeltasSteerYawAndPitchWithoutAPitchClamp() {
+        ZeroGravityOrientation.Pose pose =
+                ZeroGravityOrientation.viewPose(0.0F, 0.0F);
+        pose = ZeroGravityOrientation.applyLookDelta(pose, 30.0, 0.0);
+        pose = ZeroGravityOrientation.applyLookDelta(pose, 0.0, 20.0);
+        ZeroGravityOrientation.LookAngles angles = ZeroGravityOrientation.lookAngles(pose);
+        assertEquals(30.0F, ZeroGravityTumble.wrapDegrees(angles.yawDegrees()), 0.05F);
+        assertEquals(20.0F, angles.pitchDegrees(), 0.05F);
+        assertTrue(pose.wy() < 0.0F && pose.wx() < 0.0F,
+                "mouse deltas should feed bounded animation inertia");
+
+        ZeroGravityOrientation.Pose somersault = pose;
+        for (int step = 0; step < 18; step++) {
+            somersault = ZeroGravityOrientation.applyLookDelta(somersault, 0.0, 20.0);
+            assertEquals(1.0F, quaternionLength(somersault), 1.0E-5F);
+        }
+        float dot = Math.abs(somersault.x() * pose.x() + somersault.y() * pose.y()
+                + somersault.z() * pose.z() + somersault.w() * pose.w());
+        assertEquals(1.0F, dot, 1.0E-4F,
+                "a full mouse pitch revolution must not be stopped at the poles");
+    }
+
+    @Test
+    void freeRollDoesNotIntegrateMouseAnimationRatesASecondTime() {
+        ZeroGravityOrientation.Pose pose =
+                ZeroGravityOrientation.viewPose(10.0F, 25.0F);
+        pose = ZeroGravityOrientation.applyLookDelta(pose, 12.0, -8.0);
+        assertTrue(Math.abs(pose.wx()) > 0.1F && Math.abs(pose.wy()) > 0.1F,
+                "mouse deltas should leave visual inertia rates for the limbs");
+        ZeroGravityOrientation.Pose after =
+                ZeroGravityOrientation.stepFree(pose, 0.0, DAMPING, MAX_SPEED, true);
+        ZeroGravityOrientation.LookAngles beforeLook = ZeroGravityOrientation.lookAngles(pose);
+        ZeroGravityOrientation.LookAngles afterLook = ZeroGravityOrientation.lookAngles(after);
+        assertEquals(beforeLook.yawDegrees(), afterLook.yawDegrees(), 0.001F);
+        assertEquals(beforeLook.pitchDegrees(), afterLook.pitchDegrees(), 0.001F);
+        assertEquals(1.0F, quaternionLength(after), 1.0E-5F);
+        for (int tick = 0; tick < 20; tick++) {
+            after = ZeroGravityOrientation.stepFree(after, 0.0, DAMPING, MAX_SPEED, true);
+        }
+        ZeroGravityOrientation.LookAngles settled = ZeroGravityOrientation.lookAngles(after);
+        assertEquals(beforeLook.yawDegrees(), settled.yawDegrees(), 0.001F,
+                "release should not add mouse after-spin");
+        assertEquals(beforeLook.pitchDegrees(), settled.pitchDegrees(), 0.001F,
+                "release should not add mouse after-spin");
+        assertTrue(Math.abs(after.wx()) < 0.001F && Math.abs(after.wy()) < 0.001F,
+                "visual inertia rates should decay while the attitude stays put");
+    }
+
+    @Test
+    void freeRollWorksAroundLocalForwardAtAnyLookAngle() {
+        ZeroGravityOrientation.Pose pose =
+                ZeroGravityOrientation.viewPose(20.0F, 40.0F);
+        ZeroGravityOrientation.LookAngles before = ZeroGravityOrientation.lookAngles(pose);
+        for (int tick = 0; tick < 30; tick++) {
+            pose = ZeroGravityOrientation.stepFree(pose, 1.0, DAMPING, MAX_SPEED, true);
+        }
+        ZeroGravityOrientation.LookAngles after = ZeroGravityOrientation.lookAngles(pose);
+        assertEquals(before.yawDegrees(), after.yawDegrees(), 0.05F);
+        assertEquals(before.pitchDegrees(), after.pitchDegrees(), 0.05F);
+        assertTrue(Math.abs(ZeroGravityTumble.wrapDegrees(
+                ZeroGravityOrientation.euler(pose).roll())) > 5.0F,
+                "roll should visibly bank the body around its forward axis");
+        assertEquals(1.0F, quaternionLength(pose), 1.0E-5F);
+    }
+
+    @Test
+    void autoBrakeStopsResidualRollButNeverLevelsTheBody() {
+        ZeroGravityOrientation.Pose pose =
+                ZeroGravityOrientation.viewPose(25.0F, -35.0F);
+        for (int tick = 0; tick < 30; tick++) {
+            pose = ZeroGravityOrientation.stepFree(pose, 1.0, DAMPING, MAX_SPEED, true);
+        }
+        for (int tick = 0; tick < 400; tick++) {
+            pose = ZeroGravityOrientation.stepFree(pose, 0.0, DAMPING, MAX_SPEED, true);
+        }
+        assertTrue(ZeroGravityOrientation.angularSpeed(pose) < 0.05F,
+                "auto-braking should remove residual roll quickly");
+        float heldRoll = ZeroGravityTumble.wrapDegrees(
+                ZeroGravityOrientation.euler(pose).roll());
+        assertTrue(Math.abs(heldRoll) > 5.0F,
+                "auto-braking must hold the rolled attitude, got " + heldRoll);
+        ZeroGravityOrientation.LookAngles angles = ZeroGravityOrientation.lookAngles(pose);
+        assertEquals(25.0F, angles.pitchDegrees(), 0.05F);
+        assertEquals(-35.0F, ZeroGravityTumble.wrapDegrees(angles.yawDegrees()), 0.05F);
+        for (int tick = 0; tick < 100; tick++) {
+            pose = ZeroGravityOrientation.stepFree(pose, 0.0, DAMPING, MAX_SPEED, true);
+        }
+        assertEquals(heldRoll, ZeroGravityTumble.wrapDegrees(
+                ZeroGravityOrientation.euler(pose).roll()), 0.05F);
+        assertEquals(1.0F, quaternionLength(pose), 1.0E-5F);
+    }
+
+    @Test
+    void bodyRelativeComposesBackToWorldAttitudeAndNlerpTakesShortestArc() {
+        ZeroGravityOrientation.Pose world =
+                ZeroGravityOrientation.viewPose(15.0F, 60.0F);
+        ZeroGravityOrientation.Pose relative =
+                ZeroGravityOrientation.bodyRelative(world, 25.0F);
+        ZeroGravityTumble.Angles relativeAngles = ZeroGravityOrientation.euler(relative);
+        assertEquals(-35.0F, ZeroGravityTumble.wrapDegrees(relativeAngles.yaw()), 0.05F);
+        assertEquals(1.0F, quaternionLength(relative), 1.0E-5F);
+
+        ZeroGravityOrientation.Pose halfway = ZeroGravityOrientation.nlerp(
+                ZeroGravityOrientation.fromEuler(0.0F, 0.0F, 170.0F),
+                ZeroGravityOrientation.fromEuler(0.0F, 0.0F, -170.0F), 0.5F);
+        assertEquals(180.0F, Math.abs(ZeroGravityTumble.wrapDegrees(
+                ZeroGravityOrientation.rollDegrees(halfway))), 0.05F);
+        assertEquals(1.0F, quaternionLength(halfway), 1.0E-5F);
+    }
+
     private static float quaternionLength(ZeroGravityOrientation.Pose pose) {
         return (float) Math.sqrt(pose.x() * pose.x() + pose.y() * pose.y()
                 + pose.z() * pose.z() + pose.w() * pose.w());

@@ -26,7 +26,8 @@ flowchart TD
     Layers --> Providers["GravityProvider"]
     GPL --> ZeroG["失重（0g）"]
     ZeroG --> Movement["三维推力移动"]
-    ZeroG --> Pose["四元数姿态与 A/D 滚转"]
+    ZeroG --> Pose["四元数全身姿态（鼠标三轴 + A/D 滚转）"]
+    Pose --> FloatAnim["四肢漂浮与惯性动画"]
     ZeroG --> Mob["生物索敌与三维寻路"]
     ZeroG --> Look["解除上下视角限制"]
     GPL --> Shuffle["随机重力预设小游戏"]
@@ -43,11 +44,13 @@ flowchart TD
 - **重力区域/场**：在指定维度按“中心坐标 + 半径 + 重力状态 + 优先级”定义持久化区域；实体进入/离开区域时立即切换有效重力，区域与实体状态、默认层及 `GravityProvider` 统一按优先级解析。
 - **终端速度**：可配置最大下落速度，支持每个状态/预设单独覆盖，服务器与客户端同步并在移动时钳制，避免无限加速。
 - **完整物理校准**：生物的重力、空气阻力、跳跃、摔落伤害通过属性与 Mixin 校准；非生物实体通过 `Entity.getGravity()` / `getAirDrag()` 注入；默认无空气阻力。
-- **失重（0g）自由漂浮、翻滚与生物活动**：站在地面的失重实体自动离地，之后在零重力下自由漂移；玩家可在零重力下按视线方向进行三维推力移动（W/S 前后、A/D 横移、Space/Shift 升降）。玩家第三人称模型不再自动单轴循环翻滚，而是用四元数整体跟随视角 yaw/pitch 做三维旋转；A/D 横移驱动滚转，持续按住可连续 360° 旋转，松手后由阻尼停下并在 `zeroGravityPlayerSelfStabilize`（默认开启）下自动回正。`zeroGravitySpinDamping` 默认 `0.85`（0.5–1.0，越小停得越快），`zeroGravitySpinMaxSpeed` 默认 `3.0°/tick`（0.5–10）。第一人称鼠标视角始终完全由玩家控制；零重力下 `zeroGravityUnlimitedLook`（默认开启）解除原版 ±90° 的上下视角夹取，可连续俯仰 360°，关闭后恢复原版限制；可选的 `zeroGravityCameraRoll`（默认关闭）仅在开启后按 A/D 横移产生最多 ±12° 的平滑相机侧倾，不再跟随模型自动翻滚。服务端生物统一在 `aiStep` 中执行零重力移动，会覆盖 `travel`/`travelFlying` 的原版生物（如恶魂、悦灵、幻翼）也能正常受控：已有目标或敌对生物主动索敌后，会在障碍物间取路（有界 6 邻域三维 A*，`zeroGravityMobPathfinding`）并沿路径进行三维追踪，无目标时会周期自主漂移；飞行、水生与地面生物使用不同速度/推力档位。零重力活体（包括玩家第三人称模型和生物）使用带角速度与力矩的姿态模拟：生物保留低阻尼翻滚和转向滚转力矩；玩家使用 `ZeroGravityOrientation` 四元数姿态，服务端只维护纯滚转（`wz`），渲染时再组合视角 yaw/pitch，因此模型在任意三维视角下都对齐视线；四肢保留惯性摆动，头部视角旋转由全身四元数承担。服务端通过同步载荷下发玩家四元数（含滚转角速度）与生物姿态角/角速度，客户端按时间外推并平滑；可用 `zeroGravityTumbling` 关闭。滚转角受阻尼、最大角速度与回正弹簧约束（持续输入可 360° 旋转，松手会停下），不是连续随机自转。第三人称模型与可选的相机侧倾只影响视觉，碰撞箱和玩家瞄准方向不变。对敌对生物可在配置范围内主动获取目标（`zeroGravityMobAggro`/`zeroGravityMobAggroRange`）。旁观、创造飞行、睡眠、乘客、`NoAI`、`NoGravity`、鞘翅、水/熔岩中除外。
+- **失重（0g）自由漂浮、翻滚与生物活动**：站在地面的失重实体自动离地，之后在零重力下自由漂移；玩家可在零重力下按视线方向进行三维推力移动（W/S 前后、A/D 横移、Space/Shift 升降）。对敌对生物可在配置范围内主动获取目标（`zeroGravityMobAggro` / `zeroGravityMobAggroRange`）。服务端生物统一在 `aiStep` 中执行零重力移动，重写了 `travel`/`travelFlying` 的原版生物（如恶魂、悦灵、幻翼）也能正常受控：已有目标或敌对生物主动索敌后，会在障碍物间取路（有界 6 邻域三维 A*，`zeroGravityMobPathfinding`）并沿路径进行三维追踪，无目标时会周期自主漂移；飞行、水生与地面生物使用不同速度/推力档位。旁观、创造飞行、睡眠、乘客、`NoAI`、`NoGravity`、鞘翅、水/熔岩中除外。
+- **失重全身三维姿态与自然漂浮动画（玩家）**：开启 `zeroGravityTumbling`（默认开启）后，零重力玩家用一个四元数表示全身姿态，不再只有局部滚转。鼠标移动绕身体自身轴直接驱动全身转动（无万向节锁，也没有 ±90° 俯仰硬限位）；A/D 横移绕身体局部 Z 轴产生滚转，持续按住可连续 360° 旋转，无输入时不会自动空转。`zeroGravitySpinDamping` 默认 `0.85`（0.5–1.0，越小停得越快），`zeroGravitySpinMaxSpeed` 默认 `3.0°/tick`（0.5–10）限制 A/D 滚转角速度。松手后 `zeroGravityPlayerSelfStabilize`（默认开启）只会收紧余转制动（阻尼上限 0.72），不会把身体回正或复位；关闭后仅按正常阻尼滑行衰减。第三人称模型与第一人称相机共用同一姿态；模型按身体相对旋转，头部转向由全身姿态承担，四肢随实际转向速率与相位差产生有界的漂浮、外展和惯性滞后动画（纯客户端视觉）。其他玩家看到的是服务器下发的姿态，以最短弧平滑过渡。实体 `yRot/xRot` 始终同步为身体前向，因此移动、瞄准和射线方向与视觉一致；碰撞箱不会随姿态旋转。
+- **第一人称相机与兼容开关**：`zeroGravityCameraRoll`（默认开启）让第一人称相机直接使用同一个本地全身姿态，俯仰、偏航与滚转都随鼠标转向即时变化，无需等待服务器往返；容易眩晕可设为 `false`，此时第一人称视角不应用身体滚转，保留身体前向的常规转向。`zeroGravityUnlimitedLook`（默认开启）保留用于旧单轴路径的俯仰兼容；全身鼠标转向本身不受此开关的俯仰限制。`zeroGravityTumbling=false` 会关闭整套玩家全身姿态、滚转和相机跟随。
 - **高速区块跳过**：玩家高速水平移动时跳过途经区块的加载；跳过期间保留玩家所在区块的 5×5 局部加载锚点与实体追踪，让鞘翅与烟花继续正常工作；停下、传送、换维度或退出时恢复/释放。
 - **对模组友好**：提供 `GravityService`、`GravityProvider`、`GravityChangeEvent`、`GravityComputeEvent`、`GravityZone` 等 API，支持生命周期管理、默认层、区域、终端速度、每状态物理选项与有效重力缓存。
 - **性能热路径优化**：有效重力按实体缓存（存在重力区域时最多缓存 1 tick），服务器世界数据与维度键复用缓存；自主漂移先检查冲量调度再解析重力；目标追踪避障方向懒生成并在服务端缓存（无障碍方向 4 tick、受阻方向 2 tick）；未激活时跳过全实体属性扫描与周期同步，仅在属性修饰值变化时更新；未激活时客户端同步直接返回空快照。
-- **ModMenu 配置界面（Fabric）**：安装 ModMenu 后可从模组列表直接打开配置界面，修改模型翻滚、解除上下视角限制、相机侧倾、滚转自动回正、自主漂移、主动索敌、寻路，以及推力、离地速度、索敌范围、滚转阻尼与角速度上限滑块并保存；保存后写回配置，单人游戏会对集成服务端执行热重载，使修改立即生效。
+- **ModMenu 配置界面（Fabric）**：安装 ModMenu 后可从模组列表直接打开配置界面，修改模型翻滚（全身姿态）、第一人称相机跟随全身姿态、解除上下视角限制、松手制动余转、自主漂移、主动索敌、寻路，以及推力、离地速度、索敌范围、滚转阻尼与角速度上限滑块并保存；保存后写回配置，单人游戏会对集成服务端执行热重载，使修改立即生效。
 - **随机重力预设小游戏**：启用当前存档的现实重力后，可用 `/gravityphysicslib shuffle start [seconds]` 随机启动任意重力预设（内置与自定义预设均可），默认每 300 秒切换一次，时间范围为 1–86400 秒。运行中可用 `shuffle interval <seconds>`（别名 `time`）随时修改切换间隔，倒计时重置为新区间（暂停时保持暂停）。切换时向全服广播当前预设，并在屏幕标题栏只显示当前预设的彩色名称（标题栏不带其他文字）；客户端按自己的语言显示中文/英文预设名，并为每个预设显示对应颜色。剩余最后 10 秒时，标题栏只显示每秒更新的倒计时数字 10→1（金色到 10–4 秒、红色 3–1 秒，不发送聊天消息），暂停、关闭、修改间隔或未启用重力时会清除标题栏倒计时。可随时 `pause`、`resume`、`stop` 或 `status`：暂停会冻结倒计时且不切换下一个预设；关闭会立即把全局默认重力恢复为地球。小游戏状态随存档保存，重启服务器后会继续；未启用重力的存档执行命令时只显示“请开启重力”提示，并提供可点击的 `/gravityphysicslib enable confirm` 按钮。
 - **中英文本地化**：提供 `en_us` / `zh_cn` 语言文件；命令反馈、状态显示、选项解析错误、配置界面文本，以及 Fabric Mod Menu / NeoForge 模组列表中的名称和描述均支持本地化。
 - **持久化与配置**：存档数据保存在 `world.dat`（含实体状态、默认层、重力区域与随机重力小游戏状态），JSON 配置位于 `config/gravityphysicslib.json`，可通过 `/gravityphysicslib reload` 热重载。
@@ -128,7 +131,7 @@ Maven 仓库只包含模组本体及其 POM；你的工程仍需自行声明 Arc
 - 随机重力小游戏：`/gravityphysicslib shuffle start [seconds]` 在已启用重力的存档中随机启用一个预设并开始倒计时（默认 300 秒）；`interval <seconds>`（或 `time <seconds>`）修改切换间隔并重置倒计时；`pause` 冻结当前预设与倒计时，`resume` 继续，`stop` 停止并立即把全局默认恢复为 `earth`，`status` 查看状态。剩余最后 10 秒时标题栏只显示每秒更新的倒计时数字 10→1（不发送聊天）。小游戏使用全局默认层，已有的维度默认、实体状态、区域或 `GravityProvider` 若优先级更高仍会覆盖它。
 - 物理选项新增 `terminal=<0..1000|inherit>`，按格/tick 限制最大下落速度；未写时继承全局 `terminalVelocity`，`0` 表示禁用。
 - 命令的参数、选项串（`options drag=...` 等）和更多示例见 **[COMMANDS.md](https://github.com/19136644525lxy/GravityphysicsLib/blob/main/COMMANDS.md)**。
-- 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度、零重力推力、零重力生物自主漂移开关、零重力视觉翻滚开关（`zeroGravityTumbling`）、玩家相机翻滚开关（`zeroGravityCameraRoll`，默认关闭；旧配置首次加载会自动迁移为关闭）、零重力解除上下视角限制开关（`zeroGravityUnlimitedLook`，默认开启）、敌对生物主动索敌开关与范围（`zeroGravityMobAggro`、`zeroGravityMobAggroRange`）、生物三维寻路开关（`zeroGravityMobPathfinding`）、玩家滚转自动回正开关（`zeroGravityPlayerSelfStabilize`，默认开启）、滚转阻尼与角速度上限（`zeroGravitySpinDamping` 默认 0.85、`zeroGravitySpinMaxSpeed` 默认 3.0°/tick）、终端速度和自定义预设；修改后执行 `/gravityphysicslib reload`。Fabric 客户端安装 ModMenu 后也可从模组列表打开图形配置界面；该界面修改客户端本地的 `config/gravityphysicslib.json`，单人游戏保存时会热重载集成服务端，多人服务器需在服务端修改配置并执行 reload。
+- 配置文件位于 `config/gravityphysicslib.json`，包含默认重力倍率、阻力/跳跃/摔落模式、高速跳过参数、缓存 TTL、失重离地速度、零重力推力、零重力生物自主漂移开关、零重力全身视觉姿态开关（`zeroGravityTumbling`，默认开启）、第一人称相机跟随全身姿态开关（`zeroGravityCameraRoll`，默认开启；旧配置升级时自动迁移为开启）、解除上下视角限制兼容开关（`zeroGravityUnlimitedLook`，默认开启）、敌对生物主动索敌开关与范围（`zeroGravityMobAggro`、`zeroGravityMobAggroRange`）、生物三维寻路开关（`zeroGravityMobPathfinding`）、松手自动制动余转开关（`zeroGravityPlayerSelfStabilize`，默认开启，只制动不回正）、滚转阻尼与角速度上限（`zeroGravitySpinDamping` 默认 0.85、`zeroGravitySpinMaxSpeed` 默认 3.0°/tick）、终端速度和自定义预设；当前 `configVersion` 为 5。修改后执行 `/gravityphysicslib reload`。Fabric 客户端安装 ModMenu 后也可从模组列表打开图形配置界面；该界面修改客户端本地的 `config/gravityphysicslib.json`，单人游戏保存时会热重载集成服务端，多人服务器需在服务端修改配置并执行 reload。
 
 ## 给模组开发者的 API
 

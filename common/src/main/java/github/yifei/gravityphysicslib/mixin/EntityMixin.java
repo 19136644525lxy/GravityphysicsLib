@@ -73,12 +73,25 @@ public abstract class EntityMixin {
     @Inject(method = "turn(DD)V", at = @At("HEAD"), cancellable = true)
     private void gravityphysicslib$unclampedTurn(double yawInput, double pitchInput, CallbackInfo ci) {
         Entity self = (Entity) (Object) this;
-        if (!(self instanceof Player player)
-                || !GravityManager.INSTANCE.canUseFreeLook(player)) {
+        if (!(self instanceof Player player)) {
             return;
         }
         float pitchDelta = (float) pitchInput * 0.15F;
         float yawDelta = (float) yawInput * 0.15F;
+        // Full-body attitude steering must also work when the legacy
+        // unlimited-look switch is off: the quaternion has no pitch limit.
+        if (GravityManager.INSTANCE.handleClientPlayerTurn(player, yawDelta, pitchDelta)) {
+            // The client attitude controller already rotated the whole body
+            // quaternion and published its forward direction to the entity.
+            if (self.getVehicle() != null) {
+                self.getVehicle().onPassengerTurned(self);
+            }
+            ci.cancel();
+            return;
+        }
+        if (!GravityManager.INSTANCE.canUseFreeLook(player)) {
+            return;
+        }
         if (Float.isFinite(pitchDelta)) {
             this.xRot += pitchDelta;
             self.xRotO += pitchDelta;

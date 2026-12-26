@@ -19,6 +19,8 @@
     "CameraMixin",
     "LivingEntityRendererMixin",
     "LivingEntityRenderStateMixin",
+    "LocalPlayerMixin",
+    "MinecraftMixin",
     "PlayerModelMixin"
   ],
   "injectors": {

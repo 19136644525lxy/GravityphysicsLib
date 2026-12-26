@@ -3,7 +3,7 @@ package github.yifei.gravityphysicslib.network;
 import dev.architectury.networking.NetworkManager;
 import github.yifei.gravityphysicslib.internal.GravityManager;
 
-/** Registers the S2C channel; the receiver only runs on the physical client. */
+/** Registers the gravity sync channels; receivers are queued on the game thread. */
 public final class GravityNetwork {
     private GravityNetwork() {
     }
@@ -12,5 +12,9 @@ public final class GravityNetwork {
         NetworkManager.registerS2C(GravitySyncPayload.TYPE, GravitySyncPayload.CODEC,
                 (payload, context) -> context.queue(
                         () -> GravityManager.INSTANCE.applyClientSync(payload)));
+        NetworkManager.registerC2S(GravityOrientationPayload.TYPE, GravityOrientationPayload.CODEC,
+                (payload, context) -> context.queue(
+                        () -> GravityManager.INSTANCE.applyClientOrientation(
+                                context.getPlayer(), payload)));
     }
 }

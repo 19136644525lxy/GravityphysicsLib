@@ -38,4 +38,9 @@ public interface TumbleRenderState {
     float gravityphysicslib$tumbleSpinZ();
 
     void gravityphysicslib$setTumbleAngularVelocity(float x, float y, float z);
+
+    /** True when the quaternion holds the full world-space body attitude. */
+    boolean gravityphysicslib$isFullBodyPose();
+
+    void gravityphysicslib$setFullBodyPose(boolean fullBodyPose);
 }

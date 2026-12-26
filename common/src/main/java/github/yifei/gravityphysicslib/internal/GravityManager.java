@@ -14,6 +14,7 @@ import github.yifei.gravityphysicslib.api.GravityState;
 import github.yifei.gravityphysicslib.api.GravityVector;
 import github.yifei.gravityphysicslib.api.GravityZone;
 import github.yifei.gravityphysicslib.config.GravityConfig;
+import github.yifei.gravityphysicslib.network.GravityOrientationPayload;
 import github.yifei.gravityphysicslib.network.GravitySyncPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -64,6 +65,15 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class GravityManager implements GravityService {
     public static final GravityManager INSTANCE = new GravityManager();
 
+    /**
+     * Client-only hook used by the mouse-look mixin. Returning {@code true}
+     * means the local full-body attitude consumed the look delta.
+     */
+    @FunctionalInterface
+    public interface ClientLookHandler {
+        boolean handlePlayerTurn(Player player, float yawDelta, float pitchDelta);
+    }
+
     private static final int SCAN_INTERVAL = 20;
     private static final int SYNC_INTERVAL = 10;
     private static final double SYNC_RADIUS_SQR = 512.0 * 512.0;
@@ -99,6 +109,8 @@ public final class GravityManager implements GravityService {
     private final Map<UUID, SteeringPlan> steeringPlans = new HashMap<>();
     private final Map<UUID, ZeroGravitySpin.State> mobPostures = new HashMap<>();
     private final Map<UUID, ZeroGravityOrientation.Pose> playerPoses = new HashMap<>();
+    /** Players whose full 3D pose is driven by their own client's look input. */
+    private final Set<UUID> orientationSynced = new HashSet<>();
     private final Map<UUID, PathPlan> pathPlans = new HashMap<>();
     private final Map<Level, String> dimensionKeys = new IdentityHashMap<>();
     private MinecraftServer cachedDataServer;
@@ -112,6 +124,7 @@ public final class GravityManager implements GravityService {
     private int syncTimer;
     private int pathsThisTick;
     private boolean clientSyncDirty;
+    private volatile ClientLookHandler clientLookHandler;
     private final Random shuffleRandom = new Random();
     private int lastShuffleCountdownSecond = -1;
 
@@ -613,6 +626,7 @@ public final class GravityManager implements GravityService {
         steeringPlans.clear();
         mobPostures.clear();
         playerPoses.clear();
+        orientationSynced.clear();
         pathPlans.clear();
         dimensionKeys.clear();
         applyAllEntities(server);
@@ -626,6 +640,7 @@ public final class GravityManager implements GravityService {
         steeringPlans.clear();
         mobPostures.clear();
         playerPoses.clear();
+        orientationSynced.clear();
         pathPlans.clear();
         GravityWorldData data = data(server);
         if (!settings.persistentEntityStates()) {
@@ -677,6 +692,7 @@ public final class GravityManager implements GravityService {
                     steeringPlans.keySet().removeIf(uuid -> !present.contains(uuid));
                     mobPostures.keySet().removeIf(uuid -> !present.contains(uuid));
                     playerPoses.keySet().removeIf(uuid -> !present.contains(uuid));
+                    orientationSynced.removeIf(uuid -> !present.contains(uuid));
                     pathPlans.keySet().removeIf(uuid -> !present.contains(uuid));
                     transit.keySet().removeIf(uuid -> {
                         if (!present.contains(uuid)) {
@@ -1218,6 +1234,44 @@ public final class GravityManager implements GravityService {
                 && isPostureEligible(player);
     }
 
+    /** Public eligibility check shared by the client attitude controller. */
+    public boolean isPlayerPostureEligible(Player player) {
+        return player != null && isPostureEligible(player);
+    }
+
+    /** Installed by the client-only Minecraft mixin; absent on dedicated servers. */
+    public void setClientLookHandler(ClientLookHandler handler) {
+        this.clientLookHandler = handler;
+    }
+
+    /**
+     * Lets the local client consume mouse look as a rotation of the full body.
+     * Always returns {@code false} on a dedicated server or before the client
+     * handler is installed, in which case vanilla/legacy rotation runs.
+     */
+    public boolean handleClientPlayerTurn(Player player, float yawDelta, float pitchDelta) {
+        ClientLookHandler handler = this.clientLookHandler;
+        return handler != null && handler.handlePlayerTurn(player, yawDelta, pitchDelta);
+    }
+
+    /**
+     * Applies a pose streamed by the owning client. Only eligible zero-gravity
+     * players in a server world are accepted; a pose whose quaternion is valid
+     * replaces the previous one and marks the state for an immediate broadcast
+     * to other clients.
+     */
+    public void applyClientOrientation(Player player, GravityOrientationPayload payload) {
+        if (!(player instanceof ServerPlayer serverPlayer) || payload == null
+                || !GravityConfig.get().zeroGravityTumbling()
+                || !isPostureEligible(serverPlayer)) {
+            return;
+        }
+        UUID uuid = serverPlayer.getUUID();
+        playerPoses.put(uuid, payload.toPose());
+        orientationSynced.add(uuid);
+        clientSyncDirty = true;
+    }
+
     private LivingEntity tryAcquireAggro(Mob mob, GravityConfig.Settings settings) {
         if (!(mob instanceof Enemy) || !(mob.level() instanceof ServerLevel level)) {
             return null;
@@ -1333,9 +1387,11 @@ public final class GravityManager implements GravityService {
     }
 
     /**
-     * Players keep their vanilla look/facing; the modeled body follows that
-     * look while strafing controls a separate roll around the view axis. Called
-     * from the server-side travel hook so it also runs when no thrust is
+     * Server-side pose bookkeeping. Players running this mod's client stream
+     * their complete mouse-steered quaternion, which is kept untouched here.
+     * A player without that stream is given a neutral pose derived from the
+     * entity's current yaw/pitch so rendering still has a valid orientation.
+     * Called from the server-side travel hook so it also runs when no thrust is
      * requested.
      */
     private void updatePlayerPosture(Player player) {
@@ -1343,31 +1399,20 @@ public final class GravityManager implements GravityService {
             return;
         }
         UUID uuid = player.getUUID();
-        if (!isPostureEligible(player)) {
+        GravityConfig.Settings settings = GravityConfig.get();
+        if (!isPostureEligible(player) || !settings.zeroGravityTumbling()) {
             playerPoses.remove(uuid);
+            orientationSynced.remove(uuid);
             return;
         }
-        GravityConfig.Settings settings = GravityConfig.get();
         ZeroGravityOrientation.Pose previous = playerPoses.get(uuid);
-        ZeroGravityOrientation.Pose pose = previous != null
-                ? previous
-                : ZeroGravityOrientation.Pose.identity();
-        double rollInput = 0.0;
-        if (player instanceof ServerPlayer serverPlayer) {
-            var input = serverPlayer.getLastClientInput();
-            if (input != null) {
-                rollInput = (input.left() ? 1.0 : 0.0) - (input.right() ? 1.0 : 0.0);
-            }
-        } else if (player.xxa > 0.0F) {
-            rollInput = 1.0;
-        } else if (player.xxa < 0.0F) {
-            rollInput = -1.0;
+        if (previous != null && orientationSynced.contains(uuid)) {
+            // The local client owns full 3D mouse steering; do not overwrite it
+            // with the server's coarser entity yaw/pitch rotation.
+            return;
         }
-        ZeroGravityOrientation.Pose next = ZeroGravityOrientation.stepPlayerRoll(
-                pose, rollInput, settings.zeroGravitySpinDamping(),
-                settings.zeroGravitySpinMaxSpeed(),
-                settings.zeroGravityPlayerSelfStabilize());
-        playerPoses.put(uuid, next);
+        playerPoses.put(uuid, ZeroGravityOrientation.viewPose(
+                player.getXRot(), player.getYRot()));
     }
 
     private static boolean isValidPursuitTarget(Mob mob, LivingEntity target) {
@@ -1496,8 +1541,11 @@ public final class GravityManager implements GravityService {
     }
 
     /**
-     * Returns the extrapolated and smoothed quaternion pose for a synced player,
-     * or null when the server did not send a rigid-body orientation for it.
+     * Returns the smoothed full-body quaternion pose for a synced player, or
+     * null when the server did not send a rigid-body orientation for it. Player
+     * poses are steered by mouse deltas on the owning client, so rates are not
+     * used to extrapolate orientation here; only a short visual smoothing is
+     * applied between snapshots.
      */
     public ZeroGravityOrientation.Pose clientOrientation(Entity entity) {
         if (entity == null) {
@@ -1511,30 +1559,18 @@ public final class GravityManager implements GravityService {
         ZeroGravityOrientation.Pose synced = new ZeroGravityOrientation.Pose(
                 orientation.x(), orientation.y(), orientation.z(), orientation.w(),
                 orientation.wx(), orientation.wy(), orientation.wz());
-        double elapsedTicks = Math.max(0.0,
-                Math.min(ZeroGravityOrientation.MAX_EXTRAPOLATION_TICKS,
-                        (System.nanoTime() - gravity.syncedAtNanos()) / 50_000_000.0));
-        ZeroGravityOrientation.Pose predicted = ZeroGravityOrientation.extrapolate(
-                synced, (float) elapsedTicks,
-                GravityConfig.get().zeroGravitySpinDamping(),
-                GravityConfig.get().zeroGravitySpinMaxSpeed());
         UUID uuid = entity.getUUID();
         long now = System.nanoTime();
         RenderPose previous = renderPoses.get(uuid);
-        ZeroGravityOrientation.Pose smoothed = predicted;
+        ZeroGravityOrientation.Pose smoothed = synced;
         if (previous != null) {
             double elapsedSeconds = Math.max(0.0,
                     Math.min(0.25, (now - previous.updatedAtNanos()) / 1_000_000_000.0));
-            float alpha = (float) (1.0 - Math.exp(-elapsedSeconds * 18.0));
-            float dot = previous.x() * predicted.x() + previous.y() * predicted.y()
-                    + previous.z() * predicted.z() + previous.w() * predicted.w();
-            float sign = dot < 0.0F ? -1.0F : 1.0F;
-            float x = previous.x() + (predicted.x() * sign - previous.x()) * alpha;
-            float y = previous.y() + (predicted.y() * sign - previous.y()) * alpha;
-            float z = previous.z() + (predicted.z() * sign - previous.z()) * alpha;
-            float w = previous.w() + (predicted.w() * sign - previous.w()) * alpha;
-            smoothed = ZeroGravityOrientation.normalized(new ZeroGravityOrientation.Pose(
-                    x, y, z, w, predicted.wx(), predicted.wy(), predicted.wz()));
+            float alpha = (float) (1.0 - Math.exp(-elapsedSeconds * 24.0));
+            smoothed = ZeroGravityOrientation.nlerp(
+                    new ZeroGravityOrientation.Pose(previous.x(), previous.y(),
+                            previous.z(), previous.w(), 0.0F, 0.0F, 0.0F),
+                    synced, alpha);
         }
         renderPoses.put(uuid, new RenderPose(smoothed.x(), smoothed.y(),
                 smoothed.z(), smoothed.w(), now));
@@ -1621,6 +1657,7 @@ public final class GravityManager implements GravityService {
         gravityCache.invalidate(playerId);
         mobPostures.remove(playerId);
         playerPoses.remove(playerId);
+        orientationSynced.remove(playerId);
         renderPoses.remove(playerId);
         pathPlans.remove(playerId);
     }
@@ -1628,6 +1665,9 @@ public final class GravityManager implements GravityService {
     public void onDimensionChanged(ServerPlayer player) {
         releaseChunkAnchor(player.getUUID());
         transit.remove(player.getUUID());
+        playerPoses.remove(player.getUUID());
+        orientationSynced.remove(player.getUUID());
+        renderPoses.remove(player.getUUID());
     }
 
     public void onServerStopping() {
@@ -1635,6 +1675,7 @@ public final class GravityManager implements GravityService {
         steeringPlans.clear();
         mobPostures.clear();
         playerPoses.clear();
+        orientationSynced.clear();
         pathPlans.clear();
         dimensionKeys.clear();
         cachedWorldData = null;

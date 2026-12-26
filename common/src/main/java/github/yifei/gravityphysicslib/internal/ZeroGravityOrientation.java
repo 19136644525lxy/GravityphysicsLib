@@ -1,14 +1,16 @@
 package github.yifei.gravityphysicslib.internal;
 
 /**
- * Orientation and roll dynamics for a player in zero gravity.
+ * Full-body orientation dynamics for a player in zero gravity.
  *
- * <p>The body itself follows the player's look direction while rendering; this
- * class models the controlled roll around the view axis as a unit quaternion
- * advanced by a body-axis angular velocity in degrees per tick. There is no
- * automatic idle spin and no angle clamp: holding strafe left/right rolls the
- * body through full revolutions, and after release the roll either damps to a
- * stop at any angle or springs back upright when self-stabilizing is enabled.</p>
+ * <p>The player's body is a unit quaternion steered directly in three
+ * dimensions: mouse yaw and pitch rotate the body around its own local up and
+ * right axes (so the camera and model stay in first-person sync even after
+ * rolling), while strafing left/right adds angular acceleration around the
+ * body's local roll axis. There is no automatic idle spin and no angle clamp;
+ * releasing the roll input only damps angular velocity and never rotates the
+ * body back upright. The legacy {@link #stepPlayerRoll} entry point is kept
+ * for compatibility and tests.</p>
  */
 public final class ZeroGravityOrientation {
     public static final double DEFAULT_DAMPING = 0.85;
@@ -16,6 +18,9 @@ public final class ZeroGravityOrientation {
     public static final float MAX_EXTRAPOLATION_TICKS = 10.0F;
     public static final double PLAYER_ROLL_ACCELERATION = 0.5;
     public static final double PLAYER_ROLL_SPRING = 0.015;
+    /** Damping used when auto-braking residual roll with no input; never a spring. */
+    public static final double AUTO_BRAKE_DAMPING = 0.72;
+    private static final double ANIMATION_RATE_DECAY = 0.55;
 
     private static final double MAX_ACCEL = 0.5;
     private static final double MAX_RATE = 12.0;
@@ -119,6 +124,152 @@ public final class ZeroGravityOrientation {
     }
 
     /**
+     * Body attitude matching the vanilla camera for an unrolled view. Minecraft
+     * yaw 0 looks toward +Z, so the neutral body quaternion is
+     * {@code Ry(180 - yaw) * Rx(-pitch)}.
+     */
+    public static Pose viewPose(float pitchDegrees, float yawDegrees) {
+        return fromEuler(-finiteOr(pitchDegrees, 0.0F),
+                180.0F - finiteOr(yawDegrees, 0.0F), 0.0F);
+    }
+
+    /**
+     * Applies a mouse-look delta directly to the body quaternion around its
+     * local axes: {@code Q * Ry(-yawDelta) * Rx(-pitchDelta)}. Deltas use the
+     * same degree units as {@link #fromEuler}; there is no pitch clamp, so the
+     * body may be steered through orientations that have no Euler yaw/pitch
+     * representation. The returned measured rates feed the secondary limb
+     * animation and are gradually damped until the next look update.
+     */
+    public static Pose applyLookDelta(Pose pose, double yawDelta, double pitchDelta) {
+        Pose current = normalized(pose);
+        double yaw = finiteOr(yawDelta, 0.0);
+        double pitch = finiteOr(pitchDelta, 0.0);
+        double halfYaw = Math.toRadians(-yaw) * 0.5;
+        double halfPitch = Math.toRadians(-pitch) * 0.5;
+        float[] qYaw = { 0.0F, (float) Math.sin(halfYaw), 0.0F,
+                (float) Math.cos(halfYaw) };
+        float[] qPitch = { (float) Math.sin(halfPitch), 0.0F, 0.0F,
+                (float) Math.cos(halfPitch) };
+        float[] currentQuat = { current.x(), current.y(), current.z(), current.w() };
+        float[] result = normalizeQuat(mul(mul(currentQuat, qYaw), qPitch));
+        double wx = clamp(current.wx() * ANIMATION_RATE_DECAY - pitch * 0.9,
+                -MAX_RATE, MAX_RATE);
+        double wy = clamp(current.wy() * ANIMATION_RATE_DECAY - yaw * 0.9,
+                -MAX_RATE, MAX_RATE);
+        return new Pose(result[0], result[1], result[2], result[3],
+                (float) wx, (float) wy, current.wz());
+    }
+
+    /**
+     * Advances the free 3D attitude by one tick. Mouse-steered yaw/pitch are
+     * never changed here. Only the roll rate around local Z responds to
+     * {@code rollInput} (positive strafing left). With no roll input and
+     * auto-braking enabled, residual roll is damped faster; the body keeps its
+     * current orientation and is never sprung back upright.
+     */
+    public static Pose stepFree(Pose pose, double rollInput, double damping,
+                                double maxSpeed, boolean autoBrake) {
+        Pose current = normalized(pose);
+        double input = clamp(finiteOr(rollInput, 0.0), -1.0, 1.0);
+        double d = clamp(finiteOr(damping, DEFAULT_DAMPING), MIN_DAMPING, 1.0);
+        double limit = clamp(finiteOr(maxSpeed, DEFAULT_MAX_SPEED_DEGREES_PER_TICK),
+                MIN_MAX_SPEED, MAX_RATE);
+        double wz = current.wz();
+        if (Math.abs(input) < 1.0E-4) {
+            if (autoBrake) {
+                d = Math.min(d, AUTO_BRAKE_DAMPING);
+            }
+        } else {
+            wz += input * PLAYER_ROLL_ACCELERATION;
+        }
+        wz = clamp(wz * d, -limit, limit);
+        double wx = current.wx() * ANIMATION_RATE_DECAY;
+        double wy = current.wy() * ANIMATION_RATE_DECAY;
+        if (Math.abs(wx) < 1.0E-4) {
+            wx = 0.0;
+        }
+        if (Math.abs(wy) < 1.0E-4) {
+            wy = 0.0;
+        }
+        if (Math.abs(wz) < 1.0E-4) {
+            wz = 0.0;
+        }
+        // Mouse look is applied directly by applyLookDelta. wx/wy are only
+        // smoothed rates for secondary limb animation; integrating them here
+        // would apply every mouse movement a second time as after-spin.
+        float[] quat = (wz == 0.0)
+                ? new float[] { current.x(), current.y(), current.z(), current.w() }
+                : rotateLocal(current.x(), current.y(), current.z(), current.w(),
+                        0.0, 0.0, wz, 1.0);
+        return new Pose(quat[0], quat[1], quat[2], quat[3],
+                (float) wx, (float) wy, (float) wz);
+    }
+
+    /** Yaw and pitch of the body's local forward axis, plus its Euler roll. */
+    public record LookAngles(float yawDegrees, float pitchDegrees, float rollDegrees) {
+    }
+
+    /**
+     * Resolves the direction the body's local -Z forward axis points in world
+     * space. Yaw uses Minecraft's convention (0 looks toward +Z, 90 toward -X);
+     * pitch is positive when looking down. Used to keep entity rotation,
+     * movement and aiming consistent with the free quaternion attitude.
+     */
+    public static LookAngles lookAngles(Pose pose) {
+        if (pose == null) {
+            return new LookAngles(0.0F, 0.0F, 0.0F);
+        }
+        float[] q = normalizedQuat(pose);
+        double x = q[0];
+        double y = q[1];
+        double z = q[2];
+        double w = q[3];
+        double fx = -2.0 * (x * z + w * y);
+        double fy = 2.0 * (w * x - y * z);
+        double fz = -(1.0 - 2.0 * (x * x + y * y));
+        double yaw = Math.toDegrees(Math.atan2(-fx, fz));
+        double pitch = Math.toDegrees(-Math.asin(clamp(fy, -1.0, 1.0)));
+        float roll = Math.abs(fy) > 0.9995 ? 0.0F : euler(pose).roll();
+        return new LookAngles((float) yaw, (float) pitch, roll);
+    }
+
+    /**
+     * Converts a world-space body orientation into the rotation relative to
+     * vanilla's renderer base {@code Ry(180 - bodyRot)}:
+     * {@code Ry(bodyRot - 180) * Q}.
+     */
+    public static Pose bodyRelative(Pose orientation, float bodyRotDegrees) {
+        Pose current = normalized(orientation);
+        double half = Math.toRadians(finiteOr(bodyRotDegrees, 0.0F) - 180.0F) * 0.5;
+        float[] qRot = { 0.0F, (float) Math.sin(half), 0.0F, (float) Math.cos(half) };
+        float[] currentQuat = { current.x(), current.y(), current.z(), current.w() };
+        float[] result = normalizeQuat(mul(qRot, currentQuat));
+        return new Pose(result[0], result[1], result[2], result[3],
+                current.wx(), current.wy(), current.wz());
+    }
+
+    /**
+     * Normalized linear interpolation along the shortest quaternion arc.
+     * {@code alpha} is clamped to [0, 1]; null inputs are treated as identity.
+     */
+    public static Pose nlerp(Pose from, Pose to, float alpha) {
+        Pose a = normalized(from);
+        Pose b = normalized(to);
+        float t = clamp(finiteOr(alpha, 0.0F), 0.0F, 1.0F);
+        float dot = a.x() * b.x() + a.y() * b.y() + a.z() * b.z() + a.w() * b.w();
+        float sign = dot < 0.0F ? -1.0F : 1.0F;
+        float[] result = normalizeQuat(new float[] {
+                a.x() + (b.x() * sign - a.x()) * t,
+                a.y() + (b.y() * sign - a.y()) * t,
+                a.z() + (b.z() * sign - a.z()) * t,
+                a.w() + (b.w() * sign - a.w()) * t
+        });
+        return new Pose(result[0], result[1], result[2], result[3],
+                b.wx(), b.wy(), b.wz());
+    }
+
+    /**
      * Bounded idle extrapolation used on the client between sync packets. At
      * integer deltas it reproduces the same damped step as {@link #step}.
      */
@@ -213,6 +364,21 @@ public final class ZeroGravityOrientation {
         float[] q = normalizedQuat(pose);
         return new Pose(q[0], q[1], q[2], q[3],
                 pose.wx(), pose.wy(), pose.wz());
+    }
+
+    private static float[] normalizeQuat(float[] quat) {
+        double length = Math.sqrt((double) quat[0] * quat[0]
+                + (double) quat[1] * quat[1] + (double) quat[2] * quat[2]
+                + (double) quat[3] * quat[3]);
+        if (!(length > 1.0E-8) || !Double.isFinite(length)) {
+            return new float[] { 0.0F, 0.0F, 0.0F, 1.0F };
+        }
+        return new float[] {
+                (float) (quat[0] / length),
+                (float) (quat[1] / length),
+                (float) (quat[2] / length),
+                (float) (quat[3] / length)
+        };
     }
 
     private static float[] normalizedQuat(Pose pose) {

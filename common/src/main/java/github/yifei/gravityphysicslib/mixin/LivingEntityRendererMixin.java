@@ -2,6 +2,7 @@ package github.yifei.gravityphysicslib.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import github.yifei.gravityphysicslib.client.ClientPlayerAttitude;
 import github.yifei.gravityphysicslib.client.TumbleRenderState;
 import github.yifei.gravityphysicslib.config.GravityConfig;
 import github.yifei.gravityphysicslib.internal.GravityManager;
@@ -20,7 +21,7 @@ import org.joml.Quaternionf;
 
 import java.util.UUID;
 
-/** Client-only visual tumbling for living mobs in zero gravity. */
+/** Client-only visual tumbling for living mobs and full-body attitude for players. */
 @Mixin(LivingEntityRenderer.class)
 public abstract class LivingEntityRendererMixin {
     @Inject(
@@ -44,28 +45,38 @@ public abstract class LivingEntityRendererMixin {
                 && !(entity instanceof Player player && player.getAbilities().flying)
                 && GravityManager.INSTANCE.isZeroGravity(entity);
         tumble.gravityphysicslib$setTumbling(active);
+        tumble.gravityphysicslib$setFullBodyPose(false);
         if (!active) {
             return;
         }
         tumble.gravityphysicslib$clearTumbleQuaternion();
-        UUID uuid = entity.getUUID();
         if (entity instanceof Player) {
-            ZeroGravityOrientation.Pose orientation = GravityManager.INSTANCE.clientOrientation(entity);
-            float roll = orientation == null ? 0.0F
-                    : ZeroGravityOrientation.rollDegrees(orientation);
-            float rollRate = orientation == null ? 0.0F : orientation.wz();
-            // The body follows the player's look direction; only roll around
-            // the view axis is controlled by strafing. Vanilla has already
-            // applied Ry(180 - bodyRot), so applying Ry(-headRelativeYaw) and
-            // Rx(-viewPitch) here aligns the model with the camera direction.
-            ZeroGravityOrientation.Pose relative = ZeroGravityOrientation.fromEuler(
-                    -state.xRot, -state.yRot, roll);
-            tumble.gravityphysicslib$setTumbleQuaternion(
-                    relative.x(), relative.y(), relative.z(), relative.w());
-            tumble.gravityphysicslib$setTumbleAngularVelocity(0.0F, 0.0F, rollRate);
-            tumble.gravityphysicslib$setTumbleAngles(state.xRot, roll, 0.0F);
+            // Prefer the local, immediately mouse-steered attitude; remote
+            // players use the smoothed attitude received from the server.
+            ZeroGravityOrientation.Pose orientation =
+                    ClientPlayerAttitude.INSTANCE.currentPose(entity);
+            if (orientation == null) {
+                orientation = GravityManager.INSTANCE.clientOrientation(entity);
+            }
+            if (orientation == null && state.bodyRot == state.bodyRot && state.yRot == state.yRot) {
+                // No attitude stream yet: reproduce the look-aligned neutral
+                // body orientation from the interpolated render state.
+                orientation = ZeroGravityOrientation.fromEuler(
+                        -state.xRot, 180.0F - (state.bodyRot + state.yRot), 0.0F);
+            }
+            if (orientation != null) {
+                tumble.gravityphysicslib$setFullBodyPose(true);
+                tumble.gravityphysicslib$setTumbleQuaternion(
+                        orientation.x(), orientation.y(), orientation.z(), orientation.w());
+                tumble.gravityphysicslib$setTumbleAngularVelocity(
+                        orientation.wx(), orientation.wy(), orientation.wz());
+                ZeroGravityTumble.Angles angles = ZeroGravityOrientation.euler(orientation);
+                tumble.gravityphysicslib$setTumbleAngles(
+                        angles.pitch(), angles.roll(), angles.yaw());
+            }
             return;
         }
+        UUID uuid = entity.getUUID();
         ZeroGravityTumble.Angles angles = GravityManager.INSTANCE.clientPostureAngles(entity);
         if (angles == null) {
             angles = ZeroGravityTumble.angles(
@@ -83,22 +94,40 @@ public abstract class LivingEntityRendererMixin {
     private void gravityphysicslib$applyTumble(LivingEntityRenderState state, PoseStack poseStack,
                                                float bodyRot, float entityScale, CallbackInfo ci) {
         TumbleRenderState tumble = (TumbleRenderState) state;
-        if (!tumble.gravityphysicslib$isTumbling()) {
+        if (!tumble.gravityphysicslib$isTumbling()
+                || !tumble.gravityphysicslib$hasTumbleQuaternion()) {
+            if (tumble.gravityphysicslib$isTumbling()) {
+                float halfHeight = state.boundingBoxHeight * 0.5F;
+                poseStack.translate(0.0F, halfHeight, 0.0F);
+                poseStack.rotateDegrees(Axis.YP, tumble.gravityphysicslib$tumbleYaw());
+                poseStack.rotateDegrees(Axis.XP, tumble.gravityphysicslib$tumblePitch());
+                poseStack.rotateDegrees(Axis.ZP, tumble.gravityphysicslib$tumbleRoll());
+                poseStack.translate(0.0F, -halfHeight, 0.0F);
+            }
             return;
         }
-        float halfHeight = state.boundingBoxHeight * 0.5F;
-        poseStack.translate(0.0F, halfHeight, 0.0F);
-        if (tumble.gravityphysicslib$hasTumbleQuaternion()) {
-            poseStack.rotate(new Quaternionf(
+        Quaternionf rotation;
+        if (tumble.gravityphysicslib$isFullBodyPose()) {
+            // Vanilla already applied Ry(180 - bodyRot). Cancel that base and
+            // replace it with the complete world-space body quaternion.
+            ZeroGravityOrientation.Pose world = new ZeroGravityOrientation.Pose(
                     tumble.gravityphysicslib$tumbleQuatX(),
                     tumble.gravityphysicslib$tumbleQuatY(),
                     tumble.gravityphysicslib$tumbleQuatZ(),
-                    tumble.gravityphysicslib$tumbleQuatW()));
+                    tumble.gravityphysicslib$tumbleQuatW(), 0.0F, 0.0F, 0.0F);
+            ZeroGravityOrientation.Pose relative =
+                    ZeroGravityOrientation.bodyRelative(world, bodyRot);
+            rotation = new Quaternionf(relative.x(), relative.y(), relative.z(), relative.w());
         } else {
-            poseStack.rotateDegrees(Axis.YP, tumble.gravityphysicslib$tumbleYaw());
-            poseStack.rotateDegrees(Axis.XP, tumble.gravityphysicslib$tumblePitch());
-            poseStack.rotateDegrees(Axis.ZP, tumble.gravityphysicslib$tumbleRoll());
+            rotation = new Quaternionf(
+                    tumble.gravityphysicslib$tumbleQuatX(),
+                    tumble.gravityphysicslib$tumbleQuatY(),
+                    tumble.gravityphysicslib$tumbleQuatZ(),
+                    tumble.gravityphysicslib$tumbleQuatW());
         }
+        float halfHeight = state.boundingBoxHeight * 0.5F;
+        poseStack.translate(0.0F, halfHeight, 0.0F);
+        poseStack.rotate(rotation);
         poseStack.translate(0.0F, -halfHeight, 0.0F);
     }
 }
