@@ -90,6 +90,25 @@ public final class ElytraFlightOrientation {
                 wx, (float) wy, wz);
     }
 
+    /**
+     * Converts the flight-frame attitude into the player model's world frame.
+     *
+     * <p>Flight steering uses an upright frame whose local forward is camera
+     * {@code -Z}. A gliding player model is instead authored prone: its local
+     * {@code +Y} is the nose/head direction and {@code +Z} is the back facing
+     * the sky. Composing the fixed {@code Rx(-90°)} basic pose on the right
+     * keeps that prone pose while banking around the aircraft's longitudinal
+     * axis. The camera keeps using the unconverted flight pose.</p>
+     */
+    public static ZeroGravityOrientation.Pose toProneModelPose(
+            ZeroGravityOrientation.Pose pose) {
+        ZeroGravityOrientation.Pose current = ZeroGravityOrientation.normalized(pose);
+        float[] q = { current.x(), current.y(), current.z(), current.w() };
+        q = normalize(mul(q, axisX(-90.0)));
+        return new ZeroGravityOrientation.Pose(q[0], q[1], q[2], q[3],
+                current.wx(), current.wy(), current.wz());
+    }
+
     private static float[] axisX(double degrees) {
         double half = Math.toRadians(degrees) * 0.5;
         return new float[] { (float) Math.sin(half), 0.0F, 0.0F,

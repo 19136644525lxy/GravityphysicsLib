@@ -6,6 +6,7 @@ import github.yifei.gravityphysicslib.client.ClientElytraRoll;
 import github.yifei.gravityphysicslib.client.ClientPlayerAttitude;
 import github.yifei.gravityphysicslib.client.TumbleRenderState;
 import github.yifei.gravityphysicslib.config.GravityConfig;
+import github.yifei.gravityphysicslib.internal.ElytraFlightOrientation;
 import github.yifei.gravityphysicslib.internal.GravityManager;
 import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
 import github.yifei.gravityphysicslib.internal.ZeroGravityTumble;
@@ -68,9 +69,16 @@ public abstract class LivingEntityRendererMixin {
         if (entity instanceof Player) {
             if (!zeroGravityActive) {
                 if (elytraPose != null) {
+                    // The attitude controller uses an upright flight frame.
+                    // Compose the model's prone glide basis locally so the
+                    // rendered pilot banks like a wing, not like a standing
+                    // avatar tipped sideways. Camera and network attitudes
+                    // stay in the flight frame.
+                    ZeroGravityOrientation.Pose modelPose =
+                            ElytraFlightOrientation.toProneModelPose(elytraPose);
                     tumble.gravityphysicslib$setFullBodyPose(true);
                     tumble.gravityphysicslib$setTumbleQuaternion(
-                            elytraPose.x(), elytraPose.y(), elytraPose.z(), elytraPose.w());
+                            modelPose.x(), modelPose.y(), modelPose.z(), modelPose.w());
                     tumble.gravityphysicslib$setTumbleAngularVelocity(
                             elytraPose.wx(), elytraPose.wy(), elytraPose.wz());
                     ZeroGravityTumble.Angles angles = ZeroGravityOrientation.euler(elytraPose);

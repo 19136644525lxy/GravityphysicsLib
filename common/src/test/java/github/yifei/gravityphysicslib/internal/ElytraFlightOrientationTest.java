@@ -106,6 +106,61 @@ class ElytraFlightOrientationTest {
         assertFinite(badKeys);
     }
 
+    @Test
+    void neutralPoseUsesTheVanillaProneGlideBasis() {
+        ZeroGravityOrientation.Pose model =
+                ElytraFlightOrientation.toProneModelPose(FORWARD);
+
+        // PlayerModel +Y is the head/nose and points along the glide forward
+        // vector. The dorsal +Z axis faces the sky and the wings lie flat.
+        assertVectorEquals(new double[] { 0.0, 0.0, 1.0 },
+                rotate(model, 0.0, 1.0, 0.0), 1.0E-5);
+        assertVectorEquals(new double[] { 0.0, 1.0, 0.0 },
+                rotate(model, 0.0, 0.0, 1.0), 1.0E-5);
+        assertVectorEquals(new double[] { -1.0, 0.0, 0.0 },
+                rotate(model, 1.0, 0.0, 0.0), 1.0E-5);
+        assertUnit(model);
+        assertFinite(model);
+    }
+
+    @Test
+    void bankingRotatesTheProneWingsWithoutRotatingTheNoseOutOfFlight() {
+        ZeroGravityOrientation.Pose banked =
+                ElytraFlightOrientation.steer(FORWARD, 10.0, 0.0);
+        ZeroGravityOrientation.Pose model =
+                ElytraFlightOrientation.toProneModelPose(banked);
+
+        assertEquals(banked.wx(), model.wx(), 1.0E-6F);
+        assertEquals(banked.wy(), model.wy(), 1.0E-6F);
+        assertEquals(banked.wz(), model.wz(), 1.0E-6F);
+        assertVectorEquals(rotate(banked, 0.0, 0.0, -1.0),
+                rotate(model, 0.0, 1.0, 0.0), 1.0E-5);
+        double[] rightWing = rotate(model, 1.0, 0.0, 0.0);
+        assertTrue(rightWing[1] < -0.2, "the model's right wing should descend");
+        assertUnit(model);
+    }
+
+    @Test
+    void pitchingTheBankedGliderTiltsBothWingsAndItsProneNoseTogether() {
+        ZeroGravityOrientation.Pose banked =
+                ElytraFlightOrientation.steer(FORWARD, 10.0, 0.0);
+        ZeroGravityOrientation.Pose pushed =
+                ElytraFlightOrientation.steer(banked, 0.0, 10.0);
+        ZeroGravityOrientation.Pose model =
+                ElytraFlightOrientation.toProneModelPose(pushed);
+
+        double[] nose = rotate(model, 0.0, 1.0, 0.0);
+        double[] rightWing = rotate(model, 1.0, 0.0, 0.0);
+        double[] leftWing = rotate(model, -1.0, 0.0, 0.0);
+        assertVectorEquals(rotate(pushed, 0.0, 0.0, -1.0), nose, 1.0E-5);
+        assertTrue(nose[1] < -0.15, "the prone nose should descend");
+        assertTrue(rightWing[1] < leftWing[1],
+                "banking must keep the right wing below the left");
+        assertVectorEquals(new double[] { -rightWing[0], -rightWing[1], -rightWing[2] },
+                leftWing, 1.0E-5);
+        assertUnit(model);
+    }
+
     private static double[] rotate(ZeroGravityOrientation.Pose pose,
                                    double vx, double vy, double vz) {
         double x = pose.x();
