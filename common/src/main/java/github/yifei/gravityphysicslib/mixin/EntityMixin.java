@@ -49,8 +49,9 @@ public abstract class EntityMixin {
 
     /**
      * Vanilla clamps vertical view rotation to [-90, 90]. Zero-gravity players
-     * need full pitch freedom for 3D movement and model orientation, so bypass
-     * the clamp while the player is eligible. All other entities keep vanilla
+     * need full pitch freedom for 3D movement and model orientation, and
+     * elytra gliding unlocks vertical look in every gravity, so bypass the
+     * clamp while the player is eligible. All other entities keep vanilla
      * behavior.
      */
     @Inject(method = "setXRot(F)V", at = @At("HEAD"), cancellable = true)
@@ -66,9 +67,11 @@ public abstract class EntityMixin {
     }
 
     /**
-     * Mouse look goes through Entity.turn. Bypass both clamp calls and keep
-     * xRot/xRotO continuous so interpolation and the third-person model follow
-     * rotations past 90 degrees without snapping.
+     * Mouse look goes through Entity.turn. For eligible zero-gravity players
+     * this first delegates to the full-body quaternion controller; eligible
+     * elytra gliders and the legacy fallback bypass both clamp calls and keep
+     * xRot/xRotO continuous so interpolation and the model follow rotations
+     * past 90 degrees without snapping.
      */
     @Inject(method = "turn(DD)V", at = @At("HEAD"), cancellable = true)
     private void gravityphysicslib$unclampedTurn(double yawInput, double pitchInput, CallbackInfo ci) {

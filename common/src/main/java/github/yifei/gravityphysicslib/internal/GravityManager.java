@@ -1225,13 +1225,18 @@ public final class GravityManager implements GravityService {
 
     /**
      * Whether this player may look past the vanilla [-90, 90] pitch limit.
-     * Requires the zero-gravity free-look option and the same eligibility as
-     * zero-gravity posture (alive, actually in zero gravity, not a passenger,
-     * sleeping, in water/lava, gliding, or flying in creative).
+     * Requires the unlimited-look option and either active elytra gliding
+     * (any gravity) or the same eligibility as zero-gravity posture (alive,
+     * actually in zero gravity, not a passenger, sleeping, in water/lava,
+     * gliding, or flying in creative). Gliding only unlocks pitch; it keeps
+     * the vanilla elytra pose and does not enable full-body attitude.
      */
     public boolean canUseFreeLook(Player player) {
-        return GravityConfig.get().zeroGravityUnlimitedLook()
-                && isPostureEligible(player);
+        return player != null
+                && GravityViewPolicy.allowUnlimitedPitch(
+                        GravityConfig.get().zeroGravityUnlimitedLook(),
+                        player.isFallFlying(),
+                        isPostureEligible(player));
     }
 
     /** Public eligibility check shared by the client attitude controller. */

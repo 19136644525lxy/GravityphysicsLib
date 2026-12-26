@@ -90,7 +90,7 @@
   "gravityphysicslib.config.title": "GravityPhysicsLib Settings",
   "gravityphysicslib.config.tumbling": "Zero-gravity tumbling",
   "gravityphysicslib.config.camera_roll": "Camera follows body attitude",
-  "gravityphysicslib.config.unlimited_look": "Unlock vertical look (0g)",
+  "gravityphysicslib.config.unlimited_look": "Unlock vertical look (zero-g / elytra)",
   "gravityphysicslib.config.camera_roll_warning": "When enabled, the first-person view pitches, yaws and rolls with your body; may cause motion sickness, disable it if you feel uncomfortable.",
   "gravityphysicslib.config.mob_wander": "Zero-gravity mob drifting",
   "gravityphysicslib.config.mob_aggro": "Hostile mobs seek targets",

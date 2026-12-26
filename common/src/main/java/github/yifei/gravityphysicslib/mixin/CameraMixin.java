@@ -2,6 +2,7 @@ package github.yifei.gravityphysicslib.mixin;
 
 import github.yifei.gravityphysicslib.client.ClientPlayerAttitude;
 import github.yifei.gravityphysicslib.config.GravityConfig;
+import github.yifei.gravityphysicslib.internal.GravityViewPolicy;
 import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -19,7 +20,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * in zero gravity. The mouse rotates the whole body in three dimensions, so
  * pitch, yaw and roll arrive together without a gimbal lock or artificial
  * banking spring. Players who prefer a horizon-locked view can disable this
- * with the camera-follow-attitude option.
+ * with the camera-follow-attitude option. Detached third-person cameras are
+ * never overwritten: their orientation is mirrored by vanilla and must stay
+ * independent of the first-person body attitude, especially in the F5 front view.
  */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
@@ -33,7 +36,8 @@ public abstract class CameraMixin {
         LocalPlayer player = minecraft.player;
         Camera camera = (Camera) (Object) this;
         if (player == null || camera.entity() != player
-                || !GravityConfig.get().zeroGravityCameraRoll()) {
+                || !GravityViewPolicy.applyFullBodyCamera(state.isFirstPerson,
+                        GravityConfig.get().zeroGravityCameraRoll())) {
             return;
         }
         ZeroGravityOrientation.Pose attitude = ClientPlayerAttitude.INSTANCE.currentPose(player);
