@@ -14,6 +14,8 @@ import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -37,6 +39,11 @@ public final class GravityConfigScreen extends Screen {
     private static final int ROW_GAP = 3;
     private static final int SLIDER_HEIGHT = 28;
     private static final int SLIDER_GAP = 4;
+    private static final long NOTICE_DURATION_MS = 4500L;
+    private static final int NOTICE_ACCENT_INFO = 0xFF2DD4BF;
+    private static final int NOTICE_TEXT_INFO = 0xFFCCFBF1;
+    private static final int NOTICE_ACCENT_NOTICE = 0xFFF59E0B;
+    private static final int NOTICE_TEXT_NOTICE = 0xFFFFE08A;
 
     private static final String TAB_KEYS[] = {
             "gravityphysicslib.config.tab.attitude",
@@ -49,6 +56,12 @@ public final class GravityConfigScreen extends Screen {
     private int activeTab;
     private int warningY;
     private int warningHeight;
+    private Component notice;
+    private int noticeAccentColor = NOTICE_ACCENT_INFO;
+    private int noticeTextColor = NOTICE_TEXT_INFO;
+    private long noticeExpiresAt;
+    private boolean showResetSummary;
+    private List<Component> resetSummaryItems = List.of();
 
     private int contentX() {
         return Math.max(8, (this.width - this.contentWidth()) / 2);
@@ -69,6 +82,7 @@ public final class GravityConfigScreen extends Screen {
             return;
         }
         this.activeTab = tab;
+        this.notice = null;
         this.rebuildWidgets();
     }
 
@@ -76,6 +90,17 @@ public final class GravityConfigScreen extends Screen {
     protected void init() {
         int x = this.contentX();
         int width = this.contentWidth();
+        if (this.showResetSummary) {
+            this.warningY = 0;
+            this.warningHeight = 0;
+            int backWidth = Math.min(180, Math.max(80, width / 2));
+            this.addRenderableWidget(Button.builder(
+                            Component.translatable("gravityphysicslib.config.reset.back"),
+                            button -> this.dismissResetSummary())
+                    .bounds((this.width - backWidth) / 2, this.height - 26, backWidth, 20)
+                    .build());
+            return;
+        }
 
         int tabY = 24;
         int tabHeight = 22;
@@ -128,53 +153,70 @@ public final class GravityConfigScreen extends Screen {
             this.addRenderableWidget(new ValueSlider(x, y, width, SLIDER_HEIGHT,
                     this.font, "gravityphysicslib.config.aggro_range",
                     this.data.zeroGravityMobAggroRange, 4.0, 64.0, "%.0f",
-                    value -> this.data.zeroGravityMobAggroRange = value));
+                    value -> this.data.zeroGravityMobAggroRange = value,
+                    this::showInfoNotice));
         } else {
             this.addRenderableWidget(new ValueSlider(x, y, width, SLIDER_HEIGHT,
                     this.font, "gravityphysicslib.config.thrust",
                     this.data.zeroGravityThrust, 0.0, 1.0, "%.2f",
-                    value -> this.data.zeroGravityThrust = value));
+                    value -> this.data.zeroGravityThrust = value,
+                    this::showInfoNotice));
             y += SLIDER_HEIGHT + SLIDER_GAP;
             this.addRenderableWidget(new ValueSlider(x, y, width, SLIDER_HEIGHT,
                     this.font, "gravityphysicslib.config.lift",
                     this.data.zeroGravityLift, 0.0, 1.0, "%.2f",
-                    value -> this.data.zeroGravityLift = value));
+                    value -> this.data.zeroGravityLift = value,
+                    this::showInfoNotice));
             y += SLIDER_HEIGHT + SLIDER_GAP;
             this.addRenderableWidget(new ValueSlider(x, y, width, SLIDER_HEIGHT,
                     this.font, "gravityphysicslib.config.spin_damping",
                     this.data.zeroGravitySpinDamping, 0.5, 1.0, "%.3f",
-                    value -> this.data.zeroGravitySpinDamping = value));
+                    value -> this.data.zeroGravitySpinDamping = value,
+                    this::showInfoNotice));
             y += SLIDER_HEIGHT + SLIDER_GAP;
             this.addRenderableWidget(new ValueSlider(x, y, width, SLIDER_HEIGHT,
                     this.font, "gravityphysicslib.config.spin_max_speed",
                     this.data.zeroGravitySpinMaxSpeed, 0.5, 10.0, "%.1f",
-                    value -> this.data.zeroGravitySpinMaxSpeed = value));
+                    value -> this.data.zeroGravitySpinMaxSpeed = value,
+                    this::showInfoNotice));
         }
 
         int buttonY = this.height - 26;
-        int halfWidth = Math.max(50, (width - 4) / 2);
+        int buttonGap = 4;
+        int buttonWidth = Math.max(40, (width - buttonGap * 2) / 3);
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("gravityphysicslib.config.reset"),
+                        button -> this.resetDefaults())
+                .bounds(x, buttonY, buttonWidth, 20)
+                .build());
         this.addRenderableWidget(Button.builder(
                         Component.translatable("gravityphysicslib.config.save"),
                         button -> this.save())
-                .bounds(x, buttonY, halfWidth, 20)
+                .bounds(x + buttonWidth + buttonGap, buttonY, buttonWidth, 20)
                 .build());
         this.addRenderableWidget(Button.builder(
                         Component.translatable("gravityphysicslib.config.cancel"),
                         button -> this.onClose())
-                .bounds(x + halfWidth + 4, buttonY, width - halfWidth - 4, 20)
+                .bounds(x + (buttonWidth + buttonGap) * 2, buttonY,
+                        width - (buttonWidth + buttonGap) * 2, 20)
                 .build());
     }
 
     private int addToggle(int x, int y, int width, String labelKey, boolean initial,
                           Consumer<Boolean> setter) {
         this.addRenderableWidget(new ToggleRow(x, y, width, ROW_HEIGHT,
-                this.font, labelKey, initial, setter));
+                this.font, labelKey, initial, setter, this::showInfoNotice));
         return y + ROW_HEIGHT + ROW_GAP;
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics) {
         super.extractRenderState(graphics);
+        if (this.showResetSummary) {
+            graphics.fill(0, 0, this.width, this.height - 28, 0xE60A1322);
+            this.renderResetSummary(graphics);
+            return;
+        }
         graphics.centeredText(this.font, this.title, this.width / 2, 10, 0xFFF8FAFC);
 
         if (this.activeTab == TAB_ATTITUDE && this.data.zeroGravityCameraRoll
@@ -195,6 +237,99 @@ public final class GravityConfigScreen extends Screen {
         graphics.centeredText(this.font,
                 Component.translatable("gravityphysicslib.config.hint"),
                 this.width / 2, this.height - 38, 0xFF94A3B8);
+        if (this.notice != null && System.currentTimeMillis() < this.noticeExpiresAt) {
+            this.renderNotice(graphics, this.notice);
+        }
+    }
+
+    private void showInfoNotice(Component message) {
+        this.showNotice(message, NOTICE_ACCENT_INFO, NOTICE_TEXT_INFO);
+    }
+
+    private void showNotice(Component message, int accentColor, int textColor) {
+        this.notice = message;
+        this.noticeAccentColor = accentColor;
+        this.noticeTextColor = textColor;
+        this.noticeExpiresAt = System.currentTimeMillis() + NOTICE_DURATION_MS;
+    }
+
+    /** Draws a short-lived toast above the bottom buttons so feedback never hides controls. */
+    private void renderNotice(GuiGraphicsExtractor graphics, Component message) {
+        int x = this.contentX();
+        int width = this.contentWidth();
+        int maxTextWidth = width - 16;
+        int lineCount = Math.max(1, this.font.split(message, maxTextWidth).size());
+        int cardHeight = lineCount * 9 + 8;
+        int top = this.height - 30 - cardHeight;
+        fillRounded(graphics, x, top, width, cardHeight, 5, this.noticeAccentColor);
+        fillRounded(graphics, x + 1, top + 1, width - 2, cardHeight - 2, 4, 0xF2132236);
+        graphics.textWithWordWrap(this.font, message, x + 8, top + 4,
+                maxTextWidth, this.noticeTextColor);
+    }
+
+    private void resetDefaults() {
+        List<String> changed = GravityConfig.resetUiOptionsToDefaults(this.data);
+        this.notice = null;
+        this.noticeExpiresAt = 0L;
+        if (changed.isEmpty()) {
+            this.showNotice(Component.translatable(
+                            "gravityphysicslib.config.notice.defaults_already"),
+                    NOTICE_ACCENT_NOTICE, NOTICE_TEXT_NOTICE);
+            return;
+        }
+        List<Component> items = new ArrayList<>(changed.size());
+        for (String key : changed) {
+            items.add(Component.translatable("gravityphysicslib.config." + key));
+        }
+        this.resetSummaryItems = List.copyOf(items);
+        this.showResetSummary = true;
+        this.rebuildWidgets();
+    }
+
+    private void dismissResetSummary() {
+        this.showResetSummary = false;
+        this.resetSummaryItems = List.of();
+        this.rebuildWidgets();
+    }
+
+    /**
+     * Lists every setting that was reset. The list is deliberately explicit so
+     * players always know which options changed, even when a whole tab is reset.
+     */
+    private void renderResetSummary(GuiGraphicsExtractor graphics) {
+        int x = this.contentX();
+        int width = this.contentWidth();
+        int innerWidth = width - 20;
+        int itemWidth = innerWidth - 10;
+        Component heading = Component.translatable("gravityphysicslib.config.reset.title");
+        Component intro = Component.translatable("gravityphysicslib.config.reset.intro",
+                this.resetSummaryItems.size());
+        int introLines = Math.max(1, this.font.split(intro, innerWidth).size());
+        int itemsHeight = 0;
+        for (Component item : this.resetSummaryItems) {
+            itemsHeight += Math.max(1, this.font.split(item, itemWidth).size()) * 9 + 3;
+        }
+        int cardHeight = 10 + 9 + 5 + introLines * 9 + 5 + itemsHeight + 4;
+        int buttonY = this.height - 26;
+        int availableTop = 6;
+        int availableBottom = buttonY - 4;
+        int top = availableTop + Math.max(0,
+                (availableBottom - availableTop - cardHeight) / 2);
+
+        fillRounded(graphics, x, top, width, cardHeight, 6, 0xFF2DD4BF);
+        fillRounded(graphics, x + 1, top + 1, width - 2, cardHeight - 2, 5, 0xFF102033);
+
+        int y = top + 10;
+        graphics.text(this.font, heading, x + (width - this.font.width(heading)) / 2, y,
+                0xFF5EEAD4, true);
+        y += 9 + 5;
+        graphics.textWithWordWrap(this.font, intro, x + 10, y, innerWidth, 0xFFCBD5E1);
+        y += introLines * 9 + 5;
+        for (Component item : this.resetSummaryItems) {
+            graphics.text(this.font, "•", x + 10, y, 0xFF38BDF8, true);
+            graphics.textWithWordWrap(this.font, item, x + 20, y, itemWidth, 0xFFF1F5F9);
+            y += Math.max(1, this.font.split(item, itemWidth).size()) * 9 + 3;
+        }
     }
 
     private void save() {
@@ -208,6 +343,10 @@ public final class GravityConfigScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (this.showResetSummary) {
+            this.dismissResetSummary();
+            return;
+        }
         Minecraft.getInstance().setScreenAndShow(this.parent);
     }
 
@@ -310,14 +449,17 @@ public final class GravityConfigScreen extends Screen {
         private final Font font;
         private final String labelKey;
         private final Consumer<Boolean> setter;
+        private final Consumer<Component> notifier;
         private boolean value;
 
         private ToggleRow(int x, int y, int width, int height, Font font,
-                          String labelKey, boolean initial, Consumer<Boolean> setter) {
+                          String labelKey, boolean initial, Consumer<Boolean> setter,
+                          Consumer<Component> notifier) {
             super(x, y, width, height, Component.empty());
             this.font = font;
             this.labelKey = labelKey;
             this.setter = setter;
+            this.notifier = notifier;
             this.value = initial;
             this.refreshNarrationMessage();
         }
@@ -339,6 +481,12 @@ public final class GravityConfigScreen extends Screen {
             this.value = !this.value;
             this.setter.accept(this.value);
             this.refreshNarrationMessage();
+            if (this.notifier != null) {
+                this.notifier.accept(Component.translatable(this.value
+                        ? "gravityphysicslib.config.notice.toggled_on"
+                        : "gravityphysicslib.config.notice.toggled_off",
+                        Component.translatable(this.labelKey)));
+            }
         }
 
         @Override
@@ -406,10 +554,12 @@ public final class GravityConfigScreen extends Screen {
         private final double max;
         private final String format;
         private final DoubleConsumer setter;
+        private final Consumer<Component> notifier;
 
         private ValueSlider(int x, int y, int width, int height, Font font,
                             String labelKey, double value, double min, double max,
-                            String format, DoubleConsumer setter) {
+                            String format, DoubleConsumer setter,
+                            Consumer<Component> notifier) {
             super(x, y, width, height, Component.empty(),
                     max > min ? Math.max(0.0, Math.min(1.0, (value - min) / (max - min))) : 0.0);
             this.font = font;
@@ -418,6 +568,7 @@ public final class GravityConfigScreen extends Screen {
             this.max = max;
             this.format = format;
             this.setter = setter;
+            this.notifier = notifier;
             this.updateMessage();
         }
 
@@ -437,7 +588,14 @@ public final class GravityConfigScreen extends Screen {
         @Override
         protected void applyValue() {
             if (this.setter != null) {
-                this.setter.accept(this.min + (this.max - this.min) * this.value);
+                double current = this.min + (this.max - this.min) * this.value;
+                this.setter.accept(current);
+                if (this.notifier != null && this.labelKey != null) {
+                    this.notifier.accept(Component.translatable(
+                            "gravityphysicslib.config.notice.adjusted",
+                            String.format(Locale.ROOT, this.format, current),
+                            Component.translatable(this.labelKey)));
+                }
             }
         }
 

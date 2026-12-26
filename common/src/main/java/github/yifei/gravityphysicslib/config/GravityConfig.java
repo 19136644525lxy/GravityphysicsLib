@@ -12,7 +12,9 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -264,6 +266,70 @@ public final class GravityConfig {
         lastData = copy;
         writeConfig(copy);
         return settings;
+    }
+
+    /**
+     * Resets only the options editable in the client settings screen to their
+     * defaults. Advanced JSON-only fields and custom presets are left intact.
+     * The supplied draft is modified in place and is not persisted until it is
+     * passed to {@link #applyData(Data)}.
+     *
+     * @return translation keys (without the {@code gravityphysicslib.config.}
+     *         prefix) of the options whose values actually changed, in screen order
+     */
+    public static List<String> resetUiOptionsToDefaults(Data data) {
+        Objects.requireNonNull(data, "draft");
+        Data defaults = new Data();
+        List<String> changed = new ArrayList<>();
+        if (data.zeroGravityTumbling != defaults.zeroGravityTumbling) {
+            data.zeroGravityTumbling = defaults.zeroGravityTumbling;
+            changed.add("tumbling");
+        }
+        if (data.zeroGravityCameraRoll != defaults.zeroGravityCameraRoll) {
+            data.zeroGravityCameraRoll = defaults.zeroGravityCameraRoll;
+            changed.add("camera_roll");
+        }
+        if (data.zeroGravityPlayerSelfStabilize != defaults.zeroGravityPlayerSelfStabilize) {
+            data.zeroGravityPlayerSelfStabilize = defaults.zeroGravityPlayerSelfStabilize;
+            changed.add("self_stabilize");
+        }
+        if (data.zeroGravityUnlimitedLook != defaults.zeroGravityUnlimitedLook) {
+            data.zeroGravityUnlimitedLook = defaults.zeroGravityUnlimitedLook;
+            changed.add("unlimited_look");
+        }
+        if (data.zeroGravityMobWander != defaults.zeroGravityMobWander) {
+            data.zeroGravityMobWander = defaults.zeroGravityMobWander;
+            changed.add("mob_wander");
+        }
+        if (data.zeroGravityMobAggro != defaults.zeroGravityMobAggro) {
+            data.zeroGravityMobAggro = defaults.zeroGravityMobAggro;
+            changed.add("mob_aggro");
+        }
+        if (data.zeroGravityMobPathfinding != defaults.zeroGravityMobPathfinding) {
+            data.zeroGravityMobPathfinding = defaults.zeroGravityMobPathfinding;
+            changed.add("mob_pathfinding");
+        }
+        if (Double.compare(data.zeroGravityMobAggroRange, defaults.zeroGravityMobAggroRange) != 0) {
+            data.zeroGravityMobAggroRange = defaults.zeroGravityMobAggroRange;
+            changed.add("aggro_range");
+        }
+        if (Double.compare(data.zeroGravityThrust, defaults.zeroGravityThrust) != 0) {
+            data.zeroGravityThrust = defaults.zeroGravityThrust;
+            changed.add("thrust");
+        }
+        if (Double.compare(data.zeroGravityLift, defaults.zeroGravityLift) != 0) {
+            data.zeroGravityLift = defaults.zeroGravityLift;
+            changed.add("lift");
+        }
+        if (Double.compare(data.zeroGravitySpinDamping, defaults.zeroGravitySpinDamping) != 0) {
+            data.zeroGravitySpinDamping = defaults.zeroGravitySpinDamping;
+            changed.add("spin_damping");
+        }
+        if (Double.compare(data.zeroGravitySpinMaxSpeed, defaults.zeroGravitySpinMaxSpeed) != 0) {
+            data.zeroGravitySpinMaxSpeed = defaults.zeroGravitySpinMaxSpeed;
+            changed.add("spin_max_speed");
+        }
+        return List.copyOf(changed);
     }
 
     private static Data copyDataInternal(Data source) {

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -338,5 +339,61 @@ class GravityConfigTest {
         assertFalse(fresh.zeroGravityTumbling);
         fresh.presets.put("moon", new GravityConfig.PresetData());
         assertTrue(GravityConfig.copyData().presets.isEmpty());
+    }
+
+    @Test
+    void resetUiOptionsRestoresOnlyScreenFieldsAndKeepsAdvancedData() {
+        Path configDir = tempDir.resolve("ui-reset");
+        GravityConfig.load(configDir);
+        GravityConfig.Data data = GravityConfig.copyData();
+        data.zeroGravityTumbling = false;
+        data.zeroGravityCameraRoll = false;
+        data.zeroGravityPlayerSelfStabilize = false;
+        data.zeroGravityUnlimitedLook = false;
+        data.zeroGravityMobWander = false;
+        data.zeroGravityMobAggro = false;
+        data.zeroGravityMobPathfinding = false;
+        data.zeroGravityMobAggroRange = 48.0;
+        data.zeroGravityThrust = 0.33;
+        data.zeroGravityLift = 0.4;
+        data.zeroGravitySpinDamping = 0.6;
+        data.zeroGravitySpinMaxSpeed = 8.0;
+
+        data.autoActivateForDependents = false;
+        data.defaultFactor = 2.5;
+        data.dragMode = "VANILLA";
+        data.terminalVelocity = 0.4;
+        GravityConfig.PresetData custom = new GravityConfig.PresetData();
+        custom.factor = 0.3;
+        data.presets.put("custom", custom);
+
+        List<String> changed = GravityConfig.resetUiOptionsToDefaults(data);
+
+        assertEquals(List.of("tumbling", "camera_roll", "self_stabilize", "unlimited_look",
+                "mob_wander", "mob_aggro", "mob_pathfinding", "aggro_range",
+                "thrust", "lift", "spin_damping", "spin_max_speed"), changed);
+        assertTrue(data.zeroGravityTumbling);
+        assertTrue(data.zeroGravityCameraRoll);
+        assertTrue(data.zeroGravityPlayerSelfStabilize);
+        assertTrue(data.zeroGravityUnlimitedLook);
+        assertTrue(data.zeroGravityMobWander);
+        assertTrue(data.zeroGravityMobAggro);
+        assertTrue(data.zeroGravityMobPathfinding);
+        assertEquals(24.0, data.zeroGravityMobAggroRange);
+        assertEquals(0.05, data.zeroGravityThrust);
+        assertEquals(0.05, data.zeroGravityLift);
+        assertEquals(0.85, data.zeroGravitySpinDamping);
+        assertEquals(3.0, data.zeroGravitySpinMaxSpeed);
+
+        // JSON-only settings and custom presets are never touched by the UI reset.
+        assertFalse(data.autoActivateForDependents);
+        assertEquals(2.5, data.defaultFactor);
+        assertEquals("VANILLA", data.dragMode);
+        assertEquals(0.4, data.terminalVelocity);
+        assertEquals(0.3, data.presets.get("custom").factor);
+        // A second press finds nothing to change.
+        assertTrue(GravityConfig.resetUiOptionsToDefaults(data).isEmpty());
+        // The active configuration is untouched until the draft is saved.
+        assertEquals(1.0, GravityConfig.get().defaultFactor());
     }
 }
