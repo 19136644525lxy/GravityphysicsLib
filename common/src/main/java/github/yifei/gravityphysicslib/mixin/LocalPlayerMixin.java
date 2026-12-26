@@ -1,6 +1,7 @@
 package github.yifei.gravityphysicslib.mixin;
 
 import github.yifei.gravityphysicslib.client.ClientPlayerAttitude;
+import github.yifei.gravityphysicslib.client.ClientElytraRoll;
 import net.minecraft.client.player.LocalPlayer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class LocalPlayerMixin {
     @Inject(method = "tick()V", at = @At("TAIL"))
     private void gravityphysicslib$tickAttitude(CallbackInfo ci) {
-        ClientPlayerAttitude.INSTANCE.tick((LocalPlayer) (Object) this);
+        LocalPlayer player = (LocalPlayer) (Object) this;
+        ClientPlayerAttitude.INSTANCE.tick(player);
+        ClientElytraRoll.INSTANCE.tick(player);
     }
 }

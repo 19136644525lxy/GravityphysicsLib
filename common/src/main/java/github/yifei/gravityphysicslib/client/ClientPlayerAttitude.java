@@ -19,9 +19,12 @@ import net.minecraft.world.entity.player.Player;
  */
 public final class ClientPlayerAttitude implements GravityManager.ClientLookHandler {
     public static final ClientPlayerAttitude INSTANCE = new ClientPlayerAttitude();
+    private static final double VISUAL_RESPONSE = 48.0;
 
     private LocalPlayer tracked;
     private ZeroGravityOrientation.Pose pose;
+    private ZeroGravityOrientation.Pose visualPose;
+    private long lastVisualNanos;
 
     private ClientPlayerAttitude() {
     }
@@ -42,6 +45,8 @@ public final class ClientPlayerAttitude implements GravityManager.ClientLookHand
         if (tracked != player || pose == null) {
             tracked = player;
             pose = ZeroGravityOrientation.viewPose(player.getXRot(), player.getYRot());
+            visualPose = pose;
+            lastVisualNanos = 0L;
         }
     }
 
@@ -54,9 +59,11 @@ public final class ClientPlayerAttitude implements GravityManager.ClientLookHand
     @Override
     public boolean handlePlayerTurn(Player player, float yawDelta, float pitchDelta) {
         if (!(player instanceof LocalPlayer localPlayer)
-                || Minecraft.getInstance().player != localPlayer
-                || !isEligible(localPlayer)) {
+                || Minecraft.getInstance().player != localPlayer) {
             return false;
+        }
+        if (!isEligible(localPlayer)) {
+            return ClientElytraRoll.INSTANCE.handlePlayerTurn(localPlayer, yawDelta, pitchDelta);
         }
         if (!Float.isFinite(yawDelta) || !Float.isFinite(pitchDelta)) {
             return true;
@@ -100,7 +107,20 @@ public final class ClientPlayerAttitude implements GravityManager.ClientLookHand
         if (!(entity instanceof Player player) || !isEligible(player)) {
             return null;
         }
-        return pose;
+        long now = System.nanoTime();
+        if (visualPose == null || lastVisualNanos == 0L) {
+            visualPose = pose;
+            lastVisualNanos = now;
+            return visualPose;
+        }
+        double elapsed = Math.max(0.0,
+                Math.min(0.1, (now - lastVisualNanos) / 1_000_000_000.0));
+        lastVisualNanos = now;
+        if (elapsed > 0.0) {
+            float alpha = (float) (1.0 - Math.exp(-elapsed * VISUAL_RESPONSE));
+            visualPose = ZeroGravityOrientation.nlerp(visualPose, pose, alpha);
+        }
+        return visualPose;
     }
 
     private void applyEntityRotation(LocalPlayer player) {
@@ -116,5 +136,7 @@ public final class ClientPlayerAttitude implements GravityManager.ClientLookHand
     private void reset() {
         tracked = null;
         pose = null;
+        visualPose = null;
+        lastVisualNanos = 0L;
     }
 }

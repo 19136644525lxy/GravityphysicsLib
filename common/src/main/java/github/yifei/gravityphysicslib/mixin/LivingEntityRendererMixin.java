@@ -2,12 +2,14 @@ package github.yifei.gravityphysicslib.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import github.yifei.gravityphysicslib.client.ClientElytraRoll;
 import github.yifei.gravityphysicslib.client.ClientPlayerAttitude;
 import github.yifei.gravityphysicslib.client.TumbleRenderState;
 import github.yifei.gravityphysicslib.config.GravityConfig;
 import github.yifei.gravityphysicslib.internal.GravityManager;
 import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
 import github.yifei.gravityphysicslib.internal.ZeroGravityTumble;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.world.entity.LivingEntity;
@@ -32,7 +34,7 @@ public abstract class LivingEntityRendererMixin {
     private void gravityphysicslib$extractTumble(LivingEntity entity, LivingEntityRenderState state,
                                                   float partialTicks, CallbackInfo ci) {
         TumbleRenderState tumble = (TumbleRenderState) state;
-        boolean active = GravityConfig.get().zeroGravityTumbling()
+        boolean zeroGravityActive = GravityConfig.get().zeroGravityTumbling()
                 && entity.isAlive()
                 && entity.deathTime == 0
                 && state.deathTime <= 0.0F
@@ -44,6 +46,19 @@ public abstract class LivingEntityRendererMixin {
                 && !state.hasPose(Pose.SLEEPING)
                 && !(entity instanceof Player player && player.getAbilities().flying)
                 && GravityManager.INSTANCE.isZeroGravity(entity);
+        ZeroGravityOrientation.Pose elytraPose = null;
+        if (entity instanceof Player && entity.isAlive() && entity.deathTime == 0
+                && state.deathTime <= 0.0F && entity.isFallFlying()
+                && !entity.isPassenger() && !entity.isSpectator() && !entity.isAutoSpinAttack()) {
+            // Local pilots render their immediate attitude. Remote pilots use
+            // the streamed pose even if this viewer has not enabled banking
+            // for themselves; the server already authorized that stream.
+            elytraPose = ClientElytraRoll.INSTANCE.currentPose(entity);
+            if (elytraPose == null && entity != Minecraft.getInstance().player) {
+                elytraPose = GravityManager.INSTANCE.clientOrientation(entity);
+            }
+        }
+        boolean active = zeroGravityActive || elytraPose != null;
         tumble.gravityphysicslib$setTumbling(active);
         tumble.gravityphysicslib$setFullBodyPose(false);
         if (!active) {
@@ -51,6 +66,19 @@ public abstract class LivingEntityRendererMixin {
         }
         tumble.gravityphysicslib$clearTumbleQuaternion();
         if (entity instanceof Player) {
+            if (!zeroGravityActive) {
+                if (elytraPose != null) {
+                    tumble.gravityphysicslib$setFullBodyPose(true);
+                    tumble.gravityphysicslib$setTumbleQuaternion(
+                            elytraPose.x(), elytraPose.y(), elytraPose.z(), elytraPose.w());
+                    tumble.gravityphysicslib$setTumbleAngularVelocity(
+                            elytraPose.wx(), elytraPose.wy(), elytraPose.wz());
+                    ZeroGravityTumble.Angles angles = ZeroGravityOrientation.euler(elytraPose);
+                    tumble.gravityphysicslib$setTumbleAngles(
+                            angles.pitch(), angles.roll(), angles.yaw());
+                }
+                return;
+            }
             // Prefer the local, immediately mouse-steered attitude; remote
             // players use the smoothed attitude received from the server.
             ZeroGravityOrientation.Pose orientation =

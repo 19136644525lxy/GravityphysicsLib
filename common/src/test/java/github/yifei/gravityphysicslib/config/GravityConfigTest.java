@@ -58,8 +58,11 @@ class GravityConfigTest {
         assertEquals(0.85, settings.zeroGravitySpinDamping());
         assertEquals(3.0, settings.zeroGravitySpinMaxSpeed());
         assertTrue(settings.zeroGravityUnlimitedLook());
+        assertFalse(settings.elytraRollEnabled());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
                 .contains("\"zeroGravityCameraRoll\": false"));
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"elytraRollEnabled\": false"));
     }
 
     @Test
@@ -117,6 +120,7 @@ class GravityConfigTest {
         assertEquals(0.5, settings.zeroGravitySpinDamping());
         assertEquals(10.0, settings.zeroGravitySpinMaxSpeed());
         assertFalse(settings.zeroGravityUnlimitedLook());
+        assertFalse(settings.elytraRollEnabled());
     }
 
     @Test
@@ -135,7 +139,7 @@ class GravityConfigTest {
     }
 
     @Test
-    void legacyConfigKeepsCameraFollowOffAndMigratesOtherDefaults() throws IOException {
+    void legacyConfigKeepsCameraFollowOffAndAddsOptInElytraOff() throws IOException {
         Path configDir = tempDir.resolve("legacy");
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
@@ -151,8 +155,9 @@ class GravityConfigTest {
         assertEquals(0.85, GravityConfig.get().zeroGravitySpinDamping());
         assertEquals(3.0, GravityConfig.get().zeroGravitySpinMaxSpeed());
         assertTrue(GravityConfig.get().zeroGravityUnlimitedLook());
+        assertFalse(GravityConfig.get().elytraRollEnabled());
         String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
-        assertTrue(saved.contains("\"configVersion\": 5"));
+        assertTrue(saved.contains("\"configVersion\": 6"));
     }
 
     @Test
@@ -177,7 +182,8 @@ class GravityConfigTest {
         assertEquals(3.0, GravityConfig.get().zeroGravitySpinMaxSpeed());
         assertTrue(GravityConfig.get().zeroGravityUnlimitedLook());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
-                .contains("\"configVersion\": 5"));
+                .contains("\"configVersion\": 6"));
+        assertFalse(GravityConfig.get().elytraRollEnabled());
     }
 
     @Test
@@ -197,7 +203,7 @@ class GravityConfigTest {
         assertTrue(GravityConfig.get().zeroGravityCameraRoll());
         assertTrue(GravityConfig.get().zeroGravityUnlimitedLook());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
-                .contains("\"configVersion\": 5"));
+                .contains("\"configVersion\": 6"));
     }
 
     @Test
@@ -226,11 +232,11 @@ class GravityConfigTest {
         assertEquals(5.0, settings.zeroGravitySpinMaxSpeed());
         assertFalse(settings.zeroGravityUnlimitedLook());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
-                .contains("\"configVersion\": 5"));
+                .contains("\"configVersion\": 6"));
     }
 
     @Test
-    void currentVersionPreservesExplicitCameraFollowChoice() throws IOException {
+    void versionFiveConfigKeepsCameraChoiceAndAddsOptInElytraOff() throws IOException {
         Path configDir = tempDir.resolve("version-five");
         Files.createDirectories(configDir);
         Files.writeString(configDir.resolve("gravityphysicslib.json"), """
@@ -243,8 +249,11 @@ class GravityConfigTest {
         GravityConfig.load(configDir);
 
         assertTrue(GravityConfig.get().zeroGravityCameraRoll());
+        assertFalse(GravityConfig.get().elytraRollEnabled());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
                 .contains("\"zeroGravityCameraRoll\": true"));
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"configVersion\": 6"));
     }
 
     @Test
@@ -321,6 +330,7 @@ class GravityConfigTest {
         GravityConfig.Data copy = GravityConfig.copyData();
         copy.zeroGravityTumbling = false;
         copy.zeroGravityCameraRoll = true;
+        copy.elytraRollEnabled = true;
         copy.zeroGravityThrust = 0.33;
         copy.zeroGravityMobAggroRange = 48.0;
         copy.zeroGravityMobPathfinding = false;
@@ -336,6 +346,7 @@ class GravityConfigTest {
 
         assertFalse(applied.zeroGravityTumbling());
         assertTrue(applied.zeroGravityCameraRoll());
+        assertTrue(applied.elytraRollEnabled());
         assertEquals(0.33, applied.zeroGravityThrust());
         assertEquals(48.0, applied.zeroGravityMobAggroRange());
         assertFalse(applied.zeroGravityMobPathfinding());
@@ -345,9 +356,10 @@ class GravityConfigTest {
         assertFalse(applied.zeroGravityUnlimitedLook());
         assertTrue(GravityConfig.customPresets().isEmpty());
         String saved = Files.readString(configDir.resolve("gravityphysicslib.json"));
-        assertTrue(saved.contains("\"configVersion\": 5"));
+        assertTrue(saved.contains("\"configVersion\": 6"));
         assertTrue(saved.contains("\"zeroGravityTumbling\": false"));
         assertTrue(saved.contains("\"zeroGravityCameraRoll\": true"));
+        assertTrue(saved.contains("\"elytraRollEnabled\": true"));
         assertTrue(saved.contains("\"zeroGravityMobAggroRange\": 48.0"));
         assertTrue(saved.contains("\"zeroGravityPlayerSelfStabilize\": true"));
         assertTrue(saved.contains("\"zeroGravitySpinDamping\": 0.99"));
@@ -368,6 +380,7 @@ class GravityConfigTest {
         GravityConfig.Data data = GravityConfig.copyData();
         data.zeroGravityTumbling = false;
         data.zeroGravityCameraRoll = true;
+        data.elytraRollEnabled = true;
         data.zeroGravityPlayerSelfStabilize = false;
         data.zeroGravityUnlimitedLook = false;
         data.zeroGravityMobWander = false;
@@ -389,11 +402,12 @@ class GravityConfigTest {
 
         List<String> changed = GravityConfig.resetUiOptionsToDefaults(data);
 
-        assertEquals(List.of("tumbling", "camera_roll", "self_stabilize", "unlimited_look",
+        assertEquals(List.of("tumbling", "camera_roll", "elytra_roll", "self_stabilize", "unlimited_look",
                 "mob_wander", "mob_aggro", "mob_pathfinding", "aggro_range",
                 "thrust", "lift", "spin_damping", "spin_max_speed"), changed);
         assertTrue(data.zeroGravityTumbling);
         assertFalse(data.zeroGravityCameraRoll);
+        assertFalse(data.elytraRollEnabled);
         assertTrue(data.zeroGravityPlayerSelfStabilize);
         assertTrue(data.zeroGravityUnlimitedLook);
         assertTrue(data.zeroGravityMobWander);
@@ -418,7 +432,10 @@ class GravityConfigTest {
         // Saving the reset draft persists the opt-in camera setting as off.
         GravityConfig.Settings saved = GravityConfig.applyData(data);
         assertFalse(saved.zeroGravityCameraRoll());
+        assertFalse(saved.elytraRollEnabled());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
                 .contains("\"zeroGravityCameraRoll\": false"));
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"elytraRollEnabled\": false"));
     }
 }

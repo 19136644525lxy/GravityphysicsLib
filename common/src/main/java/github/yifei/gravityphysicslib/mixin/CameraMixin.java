@@ -1,8 +1,8 @@
 package github.yifei.gravityphysicslib.mixin;
 
+import github.yifei.gravityphysicslib.client.ClientElytraRoll;
 import github.yifei.gravityphysicslib.client.ClientPlayerAttitude;
 import github.yifei.gravityphysicslib.config.GravityConfig;
-import github.yifei.gravityphysicslib.internal.GravityViewPolicy;
 import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Makes the first-person camera share the local player's full-body quaternion
- * in zero gravity. The mouse rotates the whole body in three dimensions, so
+ * for zero-gravity tumbling and opt-in elytra banking. The mouse rotates the body, so
  * pitch, yaw and roll arrive together without a gimbal lock or artificial
  * banking spring. Players who prefer a horizon-locked view can disable this
  * with the camera-follow-attitude option. Detached third-person cameras are
@@ -36,11 +36,16 @@ public abstract class CameraMixin {
         LocalPlayer player = minecraft.player;
         Camera camera = (Camera) (Object) this;
         if (player == null || camera.entity() != player
-                || !GravityViewPolicy.applyFullBodyCamera(state.isFirstPerson,
-                        GravityConfig.get().zeroGravityCameraRoll())) {
+                || !state.isFirstPerson) {
             return;
         }
-        ZeroGravityOrientation.Pose attitude = ClientPlayerAttitude.INSTANCE.currentPose(player);
+        ZeroGravityOrientation.Pose attitude = null;
+        if (GravityConfig.get().zeroGravityCameraRoll()) {
+            attitude = ClientPlayerAttitude.INSTANCE.currentPose(player);
+        }
+        if (attitude == null) {
+            attitude = ClientElytraRoll.INSTANCE.currentPose(player);
+        }
         if (attitude == null) {
             return;
         }

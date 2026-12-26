@@ -41,8 +41,8 @@ public final class GravityConfigScreen extends Screen {
 
     private static final int TAB_COUNT = 3;
     private static final int MAX_CONTENT_WIDTH = 420;
-    private static final int ROW_HEIGHT = 24;
-    private static final int ROW_GAP = 3;
+    private static final int ROW_HEIGHT = 22;
+    private static final int ROW_GAP = 2;
     private static final int SLIDER_HEIGHT = 28;
     private static final int SLIDER_GAP = 4;
     private static final long NOTICE_DURATION_MS = 4500L;
@@ -149,6 +149,9 @@ public final class GravityConfigScreen extends Screen {
             y = this.addToggle(x, y, width, "gravityphysicslib.config.camera_roll",
                     this.data.zeroGravityCameraRoll,
                     value -> this.data.zeroGravityCameraRoll = value);
+            y = this.addToggle(x, y, width, "gravityphysicslib.config.elytra_roll",
+                    this.data.elytraRollEnabled,
+                    value -> this.data.elytraRollEnabled = value);
             y = this.addToggle(x, y, width, "gravityphysicslib.config.self_stabilize",
                     this.data.zeroGravityPlayerSelfStabilize,
                     value -> this.data.zeroGravityPlayerSelfStabilize = value);

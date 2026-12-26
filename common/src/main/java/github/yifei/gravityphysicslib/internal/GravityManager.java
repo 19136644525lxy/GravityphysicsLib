@@ -111,6 +111,8 @@ public final class GravityManager implements GravityService {
     private final Map<UUID, ZeroGravityOrientation.Pose> playerPoses = new HashMap<>();
     /** Players whose full 3D pose is driven by their own client's look input. */
     private final Set<UUID> orientationSynced = new HashSet<>();
+    /** Subset of synced players whose pose belongs to opt-in elytra banking. */
+    private final Set<UUID> elytraSynced = new HashSet<>();
     private final Map<UUID, PathPlan> pathPlans = new HashMap<>();
     private final Map<Level, String> dimensionKeys = new IdentityHashMap<>();
     private MinecraftServer cachedDataServer;
@@ -627,6 +629,7 @@ public final class GravityManager implements GravityService {
         mobPostures.clear();
         playerPoses.clear();
         orientationSynced.clear();
+        elytraSynced.clear();
         pathPlans.clear();
         dimensionKeys.clear();
         applyAllEntities(server);
@@ -641,6 +644,7 @@ public final class GravityManager implements GravityService {
         mobPostures.clear();
         playerPoses.clear();
         orientationSynced.clear();
+        elytraSynced.clear();
         pathPlans.clear();
         GravityWorldData data = data(server);
         if (!settings.persistentEntityStates()) {
@@ -667,6 +671,7 @@ public final class GravityManager implements GravityService {
         for (ServerLevel level : server.getAllLevels()) {
             for (ServerPlayer player : level.players()) {
                 tickTransit(player, settings);
+                pruneElytraPose(player);
             }
         }
         if (++scanTimer >= SCAN_INTERVAL) {
@@ -693,6 +698,7 @@ public final class GravityManager implements GravityService {
                     mobPostures.keySet().removeIf(uuid -> !present.contains(uuid));
                     playerPoses.keySet().removeIf(uuid -> !present.contains(uuid));
                     orientationSynced.removeIf(uuid -> !present.contains(uuid));
+                    elytraSynced.removeIf(uuid -> !present.contains(uuid));
                     pathPlans.keySet().removeIf(uuid -> !present.contains(uuid));
                     transit.keySet().removeIf(uuid -> {
                         if (!present.contains(uuid)) {
@@ -1233,15 +1239,28 @@ public final class GravityManager implements GravityService {
      */
     public boolean canUseFreeLook(Player player) {
         return player != null
-                && GravityViewPolicy.allowUnlimitedPitch(
+                && (GravityViewPolicy.allowUnlimitedPitch(
                         GravityConfig.get().zeroGravityUnlimitedLook(),
                         player.isFallFlying(),
-                        isPostureEligible(player));
+                        isPostureEligible(player))
+                || isPlayerElytraRollEligible(player));
     }
 
     /** Public eligibility check shared by the client attitude controller. */
     public boolean isPlayerPostureEligible(Player player) {
         return player != null && isPostureEligible(player);
+    }
+
+    /**
+     * Whether the opt-in flight-stick attitude may drive this gliding player,
+     * regardless of the world's gravity multiplier. It is a visual/flight-input
+     * feature only and never requires the zero-gravity posture rules.
+     */
+    public boolean isPlayerElytraRollEligible(Player player) {
+        return player != null && GravityConfig.get().elytraRollEnabled()
+                && player.isAlive() && player.isFallFlying()
+                && !player.isSpectator() && !player.isPassenger()
+                && !player.isAutoSpinAttack();
     }
 
     /** Installed by the client-only Minecraft mixin; absent on dedicated servers. */
@@ -1266,14 +1285,23 @@ public final class GravityManager implements GravityService {
      * to other clients.
      */
     public void applyClientOrientation(Player player, GravityOrientationPayload payload) {
-        if (!(player instanceof ServerPlayer serverPlayer) || payload == null
-                || !GravityConfig.get().zeroGravityTumbling()
-                || !isPostureEligible(serverPlayer)) {
+        if (!(player instanceof ServerPlayer serverPlayer) || payload == null) {
+            return;
+        }
+        boolean zeroGravity = GravityConfig.get().zeroGravityTumbling()
+                && isPostureEligible(serverPlayer);
+        boolean elytraFlight = isPlayerElytraRollEligible(serverPlayer);
+        if (!zeroGravity && !elytraFlight) {
             return;
         }
         UUID uuid = serverPlayer.getUUID();
         playerPoses.put(uuid, payload.toPose());
         orientationSynced.add(uuid);
+        if (zeroGravity) {
+            elytraSynced.remove(uuid);
+        } else {
+            elytraSynced.add(uuid);
+        }
         clientSyncDirty = true;
     }
 
@@ -1405,7 +1433,17 @@ public final class GravityManager implements GravityService {
         }
         UUID uuid = player.getUUID();
         GravityConfig.Settings settings = GravityConfig.get();
-        if (!isPostureEligible(player) || !settings.zeroGravityTumbling()) {
+        if (elytraSynced.contains(uuid)) {
+            if (isPlayerElytraRollEligible(player) && orientationSynced.contains(uuid)) {
+                // Opt-in elytra banking can run in any gravity. Keep the pose
+                // streamed by the gliding client instead of a zero-g fallback.
+                return;
+            }
+            elytraSynced.remove(uuid);
+            orientationSynced.remove(uuid);
+            playerPoses.remove(uuid);
+        }
+        if (!settings.zeroGravityTumbling() || !isPostureEligible(player)) {
             playerPoses.remove(uuid);
             orientationSynced.remove(uuid);
             return;
@@ -1418,6 +1456,17 @@ public final class GravityManager implements GravityService {
         }
         playerPoses.put(uuid, ZeroGravityOrientation.viewPose(
                 player.getXRot(), player.getYRot()));
+    }
+
+    /** Clears an elytra pose as soon as its flight, passenger state or opt-in option ends. */
+    private void pruneElytraPose(ServerPlayer player) {
+        UUID uuid = player.getUUID();
+        if (elytraSynced.contains(uuid) && !isPlayerElytraRollEligible(player)) {
+            elytraSynced.remove(uuid);
+            orientationSynced.remove(uuid);
+            playerPoses.remove(uuid);
+            clientSyncDirty = true;
+        }
     }
 
     private static boolean isValidPursuitTarget(Mob mob, LivingEntity target) {
@@ -1663,6 +1712,7 @@ public final class GravityManager implements GravityService {
         mobPostures.remove(playerId);
         playerPoses.remove(playerId);
         orientationSynced.remove(playerId);
+        elytraSynced.remove(playerId);
         renderPoses.remove(playerId);
         pathPlans.remove(playerId);
     }
@@ -1672,6 +1722,7 @@ public final class GravityManager implements GravityService {
         transit.remove(player.getUUID());
         playerPoses.remove(player.getUUID());
         orientationSynced.remove(player.getUUID());
+        elytraSynced.remove(player.getUUID());
         renderPoses.remove(player.getUUID());
     }
 
@@ -1681,6 +1732,7 @@ public final class GravityManager implements GravityService {
         mobPostures.clear();
         playerPoses.clear();
         orientationSynced.clear();
+        elytraSynced.clear();
         pathPlans.clear();
         dimensionKeys.clear();
         cachedWorldData = null;
@@ -1720,24 +1772,37 @@ public final class GravityManager implements GravityService {
     }
 
     private GravitySyncPayload buildClientSnapshot(ServerPlayer player) {
-        if (!(player.level() instanceof ServerLevel level) || !isActive(level)) {
+        if (!(player.level() instanceof ServerLevel level)) {
             return GravitySyncPayload.EMPTY;
         }
-        List<GravitySyncPayload.Entry> entries = new ArrayList<>();
         GravityConfig.Settings settings = GravityConfig.get();
+        boolean active = isActive(level);
+        boolean tumbling = settings.zeroGravityTumbling();
+        boolean elytraRoll = settings.elytraRollEnabled();
+        List<GravitySyncPayload.Entry> entries = new ArrayList<>();
         for (Entity entity : level.getAllEntities()) {
             if (entity.distanceToSqr(player) > SYNC_RADIUS_SQR) {
                 continue;
             }
-            GravityState state = getEffectiveState(entity);
+            GravityState state = active ? getEffectiveState(entity) : null;
             boolean living = entity instanceof LivingEntity;
-            Double customGravity = !living && !entity.isNoGravity()
+            Double customGravity = state != null && !living && !entity.isNoGravity()
                     ? state.acceleration() : null;
-            boolean noAirDrag = !living
+            boolean noAirDrag = state != null && !living
                     && resolveDragMode(state, settings) == GravityOptions.DragMode.OFF;
-            Double terminalOverride = state.options().terminalVelocity();
-            boolean zeroGravity = !entity.isNoGravity() && state.factor() == 0.0;
-            boolean includeForLiving = living && zeroGravity;
+            Double terminalOverride = state != null ? state.options().terminalVelocity() : null;
+            boolean zeroGravity = !entity.isNoGravity() && state != null
+                    && state.factor() == 0.0;
+            UUID uuid = entity.getUUID();
+            // A gliding client owns its attitude in any gravity. Keep streaming
+            // that pose even when the world's gravity simulation is inactive;
+            // the entry only carries orientation, never a gravity override.
+            boolean trackedPose = entity instanceof Player
+                    && orientationSynced.contains(uuid) && playerPoses.containsKey(uuid)
+                    && ((tumbling && isPostureEligible((Player) entity))
+                    || (elytraRoll && elytraSynced.contains(uuid)
+                    && isPlayerElytraRollEligible((Player) entity)));
+            boolean includeForLiving = living && (zeroGravity || trackedPose);
             if (customGravity == null && !noAirDrag && terminalOverride == null
                     && !includeForLiving) {
                 continue;
@@ -1749,31 +1814,29 @@ public final class GravityManager implements GravityService {
             Float posturePitchRate = null;
             Float postureRollRate = null;
             GravitySyncPayload.Entry.Orientation orientation = null;
-            if (zeroGravity && entity instanceof LivingEntity) {
-                if (entity instanceof Player) {
-                    ZeroGravityOrientation.Pose pose = playerPoses.get(entity.getUUID());
-                    if (pose != null) {
-                        ZeroGravityTumble.Angles angles = ZeroGravityOrientation.euler(pose);
-                        postureYaw = angles.yaw();
-                        posturePitch = angles.pitch();
-                        postureRoll = angles.roll();
-                        postureYawRate = pose.wy();
-                        posturePitchRate = pose.wx();
-                        postureRollRate = pose.wz();
-                        orientation = new GravitySyncPayload.Entry.Orientation(
-                                pose.x(), pose.y(), pose.z(), pose.w(),
-                                pose.wx(), pose.wy(), pose.wz());
-                    }
-                } else {
-                    ZeroGravitySpin.State posture = mobPostures.get(entity.getUUID());
-                    if (posture != null) {
-                        postureYaw = posture.yaw();
-                        posturePitch = posture.pitch();
-                        postureRoll = posture.roll();
-                        postureYawRate = posture.yawRate();
-                        posturePitchRate = posture.pitchRate();
-                        postureRollRate = posture.rollRate();
-                    }
+            if (entity instanceof Player && trackedPose) {
+                ZeroGravityOrientation.Pose pose = playerPoses.get(uuid);
+                if (pose != null) {
+                    ZeroGravityTumble.Angles angles = ZeroGravityOrientation.euler(pose);
+                    postureYaw = angles.yaw();
+                    posturePitch = angles.pitch();
+                    postureRoll = angles.roll();
+                    postureYawRate = pose.wy();
+                    posturePitchRate = pose.wx();
+                    postureRollRate = pose.wz();
+                    orientation = new GravitySyncPayload.Entry.Orientation(
+                            pose.x(), pose.y(), pose.z(), pose.w(),
+                            pose.wx(), pose.wy(), pose.wz());
+                }
+            } else if (zeroGravity && entity instanceof LivingEntity) {
+                ZeroGravitySpin.State posture = mobPostures.get(uuid);
+                if (posture != null) {
+                    postureYaw = posture.yaw();
+                    posturePitch = posture.pitch();
+                    postureRoll = posture.roll();
+                    postureYawRate = posture.yawRate();
+                    posturePitchRate = posture.pitchRate();
+                    postureRollRate = posture.rollRate();
                 }
             }
             entries.add(new GravitySyncPayload.Entry(entity.getUUID(), customGravity != null,
@@ -1782,7 +1845,7 @@ public final class GravityManager implements GravityService {
                     postureYawRate, posturePitchRate, postureRollRate, orientation));
         }
         entries.sort(Comparator.comparing(GravitySyncPayload.Entry::entityId));
-        return new GravitySyncPayload(entries, settings.terminalVelocity());
+        return new GravitySyncPayload(entries, active ? settings.terminalVelocity() : 0.0);
     }
 
     public double adjustFallDistance(Entity entity, double fallDistance) {

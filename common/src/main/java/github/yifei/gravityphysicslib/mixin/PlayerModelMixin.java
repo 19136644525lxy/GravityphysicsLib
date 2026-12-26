@@ -11,16 +11,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Relaxed microgravity secondary motion. The whole body already carries the
- * complete attitude quaternion, so this layer only shapes the limbs: they
- * float slightly spread, breathe with slow out-of-phase drift, and trail
- * behind the body's real angular velocity (degrees per tick). Removing the
- * old radian-conversion mistake makes the inertia strong enough to read as
- * weightless motion while keeping every joint angle bounded.
+ * complete attitude quaternion, so this layer only adds a gentle float and a
+ * small trailing lag. Earlier values read angular rates in radians and pushed
+ * the arms far outside a natural silhouette whenever the player turned.
  */
 @Mixin(PlayerModel.class)
 public abstract class PlayerModelMixin {
     @Unique
-    private static final float gravityphysicslib$FULL_SPIN_DEGREES_PER_TICK = 8.0F;
+    private static final float gravityphysicslib$RATE_REFERENCE = 3.0F;
 
     @Inject(
             method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V",
@@ -31,6 +29,11 @@ public abstract class PlayerModelMixin {
                 || !tumble.gravityphysicslib$isTumbling()) {
             return;
         }
+        // Opt-in elytra flight keeps the vanilla glide pose for the arms,
+        // wings and body pose; only its whole-body attitude is replaced.
+        if (state.isFallFlying) {
+            return;
+        }
         PlayerModel model = (PlayerModel) (Object) this;
         // The body quaternion already contains the exact view direction, so a
         // second vanilla head-look rotation would rotate the head twice.
@@ -38,46 +41,46 @@ public abstract class PlayerModelMixin {
         float spinX = tumble.gravityphysicslib$tumbleSpinX();
         float spinY = tumble.gravityphysicslib$tumbleSpinY();
         float spinZ = tumble.gravityphysicslib$tumbleSpinZ();
-        float speed = Math.min(1.0F, (float) Math.sqrt(spinX * spinX + spinY * spinY
-                + spinZ * spinZ) / gravityphysicslib$FULL_SPIN_DEGREES_PER_TICK);
-        float yawRate = bound(spinY / gravityphysicslib$FULL_SPIN_DEGREES_PER_TICK);
-        float pitchRate = bound(-spinX / gravityphysicslib$FULL_SPIN_DEGREES_PER_TICK);
-        float rollRate = bound(-spinZ / gravityphysicslib$FULL_SPIN_DEGREES_PER_TICK);
+        float speed = bound((float) Math.sqrt(spinX * spinX + spinY * spinY + spinZ * spinZ)
+                / gravityphysicslib$RATE_REFERENCE);
+        float yawRate = bound(spinY / gravityphysicslib$RATE_REFERENCE);
+        float pitchRate = bound(-spinX / gravityphysicslib$RATE_REFERENCE);
+        float rollRate = bound(-spinZ / gravityphysicslib$RATE_REFERENCE);
 
-        float phase = state.ageInTicks * 0.055F;
+        // Slow, unequal breathing phases keep the float from looking like a
+        // synchronized oscillation.
+        float phase = state.ageInTicks * 0.042F;
         float breath = (float) Math.sin(phase);
-        float rollDrift = (float) Math.sin(phase * 1.37F + 0.9F);
-        float counterDrift = (float) Math.sin(phase * 0.83F + 1.7F);
+        float rightDrift = (float) Math.sin(phase * 0.71F + 0.8F);
+        float leftDrift = (float) Math.sin(phase * 0.63F + 2.1F);
+        float legDrift = (float) Math.sin(phase * 0.57F + 1.3F);
 
-        // Relaxed floating posture: arms lifted away from the torso, legs a
-        // little apart; faster tumbling stretches the silhouette further.
-        float splay = 0.16F + speed * 0.24F + Math.abs((float) Math.sin(roll)) * 0.07F;
-        float rightSway = breath * 0.035F + rollDrift * 0.025F;
-        float leftSway = -breath * 0.035F + counterDrift * 0.025F;
+        // Only a small relaxed spread, with a soft extra lift as the turn rate
+        // rises; the silhouette stays close to a normal standing player.
+        float spread = 0.075F + speed * 0.018F + Math.abs((float) Math.sin(roll)) * 0.025F;
+        model.rightArm.zRot -= spread + breath * 0.012F + rightDrift * 0.008F
+                + yawRate * 0.032F + rollRate * 0.022F;
+        model.leftArm.zRot += spread - breath * 0.010F + leftDrift * 0.008F
+                + yawRate * 0.032F - rollRate * 0.022F;
+        model.rightLeg.zRot -= spread * 0.28F + legDrift * 0.006F
+                + yawRate * 0.012F + rollRate * 0.008F;
+        model.leftLeg.zRot += spread * 0.26F - legDrift * 0.006F
+                + yawRate * 0.012F - rollRate * 0.008F;
 
-        model.rightArm.zRot -= splay + rightSway + yawRate * 0.24F + rollRate * 0.16F;
-        model.leftArm.zRot += splay - leftSway + yawRate * 0.24F - rollRate * 0.16F;
-        model.rightLeg.zRot -= splay * 0.36F + yawRate * 0.10F + rollRate * 0.07F;
-        model.leftLeg.zRot += splay * 0.36F + yawRate * 0.10F - rollRate * 0.07F;
+        // A short lag behind pitch changes, plus tiny opposite-phase drift.
+        model.rightArm.xRot += pitchRate * 0.06F + breath * 0.016F + rightDrift * 0.008F + 0.015F;
+        model.leftArm.xRot += pitchRate * 0.06F - breath * 0.014F + leftDrift * 0.008F + 0.015F;
+        model.rightLeg.xRot += pitchRate * 0.032F + legDrift * 0.012F - 0.008F;
+        model.leftLeg.xRot += pitchRate * 0.032F - legDrift * 0.012F - 0.008F;
 
-        // Limbs lag behind pitch/yaw rotation instead of snapping with it.
-        float armPitchTrail = pitchRate * 0.34F;
-        float legPitchTrail = pitchRate * 0.20F;
-        model.rightArm.xRot += armPitchTrail + breath * 0.055F + rollDrift * 0.03F + 0.04F;
-        model.leftArm.xRot += armPitchTrail - breath * 0.055F + counterDrift * 0.03F + 0.04F;
-        model.rightLeg.xRot += legPitchTrail + (float) Math.sin(phase * 0.71F + 0.6F) * 0.05F
-                - 0.03F;
-        model.leftLeg.xRot += legPitchTrail + (float) Math.sin(phase * 0.67F + 1.9F) * 0.05F
-                - 0.03F;
-
-        // A slight counter-lean keeps the head relaxed and softly stabilized
-        // inside the otherwise fully rotating body.
-        model.head.xRot = -pitchRate * 0.16F + breath * 0.025F;
-        model.head.yRot = yawRate * 0.22F + rollDrift * 0.045F;
-        model.head.zRot = -roll * 0.18F + rollRate * 0.12F + rollDrift * 0.035F;
+        // The head stays softly stabilized inside the rotating body instead
+        // of counter-rotating on top of the already view-aligned head.
+        model.head.xRot = -pitchRate * 0.04F + breath * 0.010F;
+        model.head.yRot = yawRate * 0.045F + leftDrift * 0.012F;
+        model.head.zRot = -roll * 0.028F - rollRate * 0.022F + rightDrift * 0.010F;
     }
 
     private static float bound(float value) {
-        return Math.max(-1.0F, Math.min(1.0F, value));
+        return Float.isFinite(value) ? Math.max(-1.0F, Math.min(1.0F, value)) : 0.0F;
     }
 }

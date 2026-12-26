@@ -90,6 +90,7 @@
   "gravityphysicslib.config.title": "GravityPhysicsLib Settings",
   "gravityphysicslib.config.tumbling": "Zero-gravity tumbling",
   "gravityphysicslib.config.camera_roll": "Camera follows body attitude",
+  "gravityphysicslib.config.elytra_roll": "Elytra free-flight banking (Do a Barrel Roll style)",
   "gravityphysicslib.config.unlimited_look": "Unlock vertical look (zero-g / elytra)",
   "gravityphysicslib.config.camera_roll_warning": "Motion sickness risk; disable if needed - Camera follows body attitude",
   "gravityphysicslib.config.mob_wander": "Zero-gravity mob drifting",

@@ -16,7 +16,9 @@
     "ZeroGravityMobTravelMixin"
   ],
   "client": [
+    "AvatarRendererMixin",
     "CameraMixin",
+    "FirstPersonHandsAndItemsRendererMixin",
     "LivingEntityRendererMixin",
     "LivingEntityRenderStateMixin",
     "LocalPlayerMixin",
