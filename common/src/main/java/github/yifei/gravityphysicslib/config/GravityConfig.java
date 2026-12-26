@@ -179,7 +179,7 @@ public final class GravityConfig {
         public double zeroGravitySpinDamping = 0.85;
         public double zeroGravitySpinMaxSpeed = 3.0;
         public boolean zeroGravityUnlimitedLook = true;
-        /** Opt-in flight-stick banking while elytra gliding; off keeps vanilla. */
+        /** Opt-in mouse-only banking while elytra gliding; off keeps vanilla. */
         public boolean elytraRollEnabled = false;
         public Map<String, PresetData> presets = new LinkedHashMap<>();
     }
@@ -317,6 +317,10 @@ public final class GravityConfig {
         if (Double.compare(data.zeroGravityMobAggroRange, defaults.zeroGravityMobAggroRange) != 0) {
             data.zeroGravityMobAggroRange = defaults.zeroGravityMobAggroRange;
             changed.add("aggro_range");
+        }
+        if (data.chunkSkipEnabled != defaults.chunkSkipEnabled) {
+            data.chunkSkipEnabled = defaults.chunkSkipEnabled;
+            changed.add("chunk_skip");
         }
         if (Double.compare(data.zeroGravityThrust, defaults.zeroGravityThrust) != 0) {
             data.zeroGravityThrust = defaults.zeroGravityThrust;

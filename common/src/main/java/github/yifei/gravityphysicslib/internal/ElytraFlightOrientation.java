@@ -1,23 +1,18 @@
 package github.yifei.gravityphysicslib.internal;
 
 /**
- * Opt-in, flight-stick style attitude control for elytra gliding.
+ * Opt-in, mouse-driven attitude control for elytra gliding.
  *
  * <p>This is deliberately separate from {@link ZeroGravityOrientation}: it only
  * shapes the visual attitude and the first-person view while gliding; vanilla
  * elytra movement, boosting and collision rules are untouched. Horizontal
  * mouse movement banks the body (right mouse banks right wing down), vertical
- * mouse movement pitches around the already-banked local right axis, and A/D
- * (strafe right/left) accelerates yaw around the local up axis with damping.</p>
+ * mouse movement pitches around the already-banked local right axis. No
+ * keyboard input changes the attitude, and there is no idle rotation.</p>
  */
 public final class ElytraFlightOrientation {
     public static final float MOUSE_ROLL_GAIN = 1.5F;
     public static final float MOUSE_PITCH_GAIN = 1.25F;
-    public static final float YAW_ACCELERATION = 0.55F;
-    public static final double DEFAULT_YAW_DAMPING = 0.86;
-    public static final double DEFAULT_MAX_YAW_SPEED = 3.0;
-    public static final double AUTO_BRAKE_DAMPING = 0.72;
-    public static final double MAX_YAW_SPEED = 12.0;
     private static final float ANIMATION_RATE_DECAY = 0.55F;
     private static final float MAX_ANIMATION_RATE = 12.0F;
     private static final double MAX_MOUSE_STEP_DEGREES = 45.0;
@@ -29,8 +24,8 @@ public final class ElytraFlightOrientation {
      * Applies a mouse-look delta as flight banking and pitch without touching
      * the forward vector by the roll itself:
      * {@code Q <- Q * Rz(-horizontalDelta) * Rx(-verticalDelta)}. The roll and
-     * pitch are measured as animation rates; {@code wy} remains the actual
-     * yaw rate maintained by {@link #stepYaw}.
+     * pitch are measured as animation rates only; the attitude changes solely
+     * by the mouse-driven rotation. There is no keyboard-driven yaw rate.
      */
     public static ZeroGravityOrientation.Pose steer(
             ZeroGravityOrientation.Pose pose, double horizontalLookDelta,
@@ -51,43 +46,22 @@ public final class ElytraFlightOrientation {
         float wz = clamp(current.wz() * ANIMATION_RATE_DECAY - rollDegrees * 0.9,
                 -MAX_ANIMATION_RATE, MAX_ANIMATION_RATE);
         return new ZeroGravityOrientation.Pose(q[0], q[1], q[2], q[3],
-                wx, current.wy(), wz);
+                wx, 0.0F, wz);
     }
 
     /**
-     * Advances yaw by one tick. Positive {@code steerInput} means strafing
-     * right; it accelerates clockwise yaw (negative rotation about the local
-     * up axis). Releasing the key never levels the wings and never adds idle
-     * rotation: with auto-braking enabled it only damps residual yaw faster.
+     * Lets the animation-only roll and pitch feedback settle between ticks.
+     * This never rotates the quaternion, changes heading or levels the wings;
+     * with mouse-only control there is no residual yaw to brake.
      */
-    public static ZeroGravityOrientation.Pose stepYaw(
-            ZeroGravityOrientation.Pose pose, double steerInput, double damping,
-            double maxSpeed, boolean autoBrake) {
+    public static ZeroGravityOrientation.Pose settleAnimation(
+            ZeroGravityOrientation.Pose pose) {
         ZeroGravityOrientation.Pose current = ZeroGravityOrientation.normalized(pose);
-        double input = clamp(finiteOr(steerInput, 0.0), -1.0, 1.0);
-        double d = clamp(finiteOr(damping, DEFAULT_YAW_DAMPING), 0.05, 1.0);
-        double limit = clamp(finiteOr(maxSpeed, DEFAULT_MAX_YAW_SPEED),
-                0.1, MAX_YAW_SPEED);
-        double wy = current.wy();
-        if (Math.abs(input) < 1.0E-4) {
-            if (autoBrake) {
-                d = Math.min(d, AUTO_BRAKE_DAMPING);
-            }
-        } else {
-            wy -= input * YAW_ACCELERATION;
-        }
-        wy = clamp(wy * d, -limit, limit);
-        if (Math.abs(wy) < 1.0E-4) {
-            wy = 0.0;
-        }
         float wx = current.wx() * ANIMATION_RATE_DECAY;
+        float wy = current.wy() * ANIMATION_RATE_DECAY;
         float wz = current.wz() * ANIMATION_RATE_DECAY;
-        float[] q = { current.x(), current.y(), current.z(), current.w() };
-        if (wy != 0.0) {
-            q = normalize(mul(q, axisY(wy)));
-        }
-        return new ZeroGravityOrientation.Pose(q[0], q[1], q[2], q[3],
-                wx, (float) wy, wz);
+        return new ZeroGravityOrientation.Pose(current.x(), current.y(),
+                current.z(), current.w(), wx, wy, wz);
     }
 
     /**
@@ -112,12 +86,6 @@ public final class ElytraFlightOrientation {
     private static float[] axisX(double degrees) {
         double half = Math.toRadians(degrees) * 0.5;
         return new float[] { (float) Math.sin(half), 0.0F, 0.0F,
-                (float) Math.cos(half) };
-    }
-
-    private static float[] axisY(double degrees) {
-        double half = Math.toRadians(degrees) * 0.5;
-        return new float[] { 0.0F, (float) Math.sin(half), 0.0F,
                 (float) Math.cos(half) };
     }
 

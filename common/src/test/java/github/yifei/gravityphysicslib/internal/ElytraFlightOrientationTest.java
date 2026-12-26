@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ElytraFlightOrientationTest {
-    private static final double DAMPING = ElytraFlightOrientation.DEFAULT_YAW_DAMPING;
-    private static final double MAX_SPEED = ElytraFlightOrientation.DEFAULT_MAX_YAW_SPEED;
     private static final ZeroGravityOrientation.Pose FORWARD =
             ZeroGravityOrientation.viewPose(0.0F, 0.0F);
 
@@ -40,58 +38,22 @@ class ElytraFlightOrientationTest {
     }
 
     @Test
-    void strafeKeysYawRightAndLeftSmoothlyWithOppositeRates() {
-        ZeroGravityOrientation.Pose right = ElytraFlightOrientation.stepYaw(
-                FORWARD, 1.0, DAMPING, MAX_SPEED, false);
-        ZeroGravityOrientation.Pose left = ElytraFlightOrientation.stepYaw(
-                FORWARD, -1.0, DAMPING, MAX_SPEED, false);
-
-        assertTrue(right.wy() < 0.0F);
-        assertTrue(ZeroGravityOrientation.lookAngles(right).yawDegrees() > 0.0F);
-        assertTrue(left.wy() > 0.0F);
-        assertTrue(ZeroGravityOrientation.lookAngles(left).yawDegrees() < 0.0F);
-        assertEquals(0.0F, right.wx(), 1.0E-5F);
-        assertEquals(0.0F, right.wz(), 1.0E-5F);
-    }
-
-    @Test
-    void yawAcceleratesToConfiguredCapAndReleaseOnlyBrakesResidualSpin() {
-        ZeroGravityOrientation.Pose pose = ElytraFlightOrientation.steer(FORWARD, 12.0, 0.0);
-        double[] bankedUp = rotate(pose, 0.0, 1.0, 0.0);
-        for (int tick = 0; tick < 60; tick++) {
-            pose = ElytraFlightOrientation.stepYaw(pose, 1.0, DAMPING, MAX_SPEED, true);
-            assertTrue(Math.abs(pose.wy()) <= MAX_SPEED + 1.0E-4);
-            assertUnit(pose);
-        }
-        assertTrue(pose.wy() < -2.5F, "held steering should reach a brisk turn rate");
-        assertVectorEquals(bankedUp, rotate(pose, 0.0, 1.0, 0.0), 1.0E-4);
-
-        ZeroGravityOrientation.Pose braked = ElytraFlightOrientation.stepYaw(
-                pose, 0.0, DAMPING, MAX_SPEED, true);
-        ZeroGravityOrientation.Pose coasting = ElytraFlightOrientation.stepYaw(
-                pose, 0.0, DAMPING, MAX_SPEED, false);
-        assertTrue(Math.abs(braked.wy()) < Math.abs(coasting.wy()));
-        for (int tick = 0; tick < 120; tick++) {
-            braked = ElytraFlightOrientation.stepYaw(braked, 0.0, DAMPING, MAX_SPEED, true);
-        }
-        assertTrue(Math.abs(braked.wy()) < 0.001F, "released yaw should settle instead of spinning on");
-        assertVectorEquals(bankedUp, rotate(braked, 0.0, 1.0, 0.0), 1.0E-3);
-        assertTrue(braked.wy() > -0.001F,
-                "residual yaw should stop without an opposite-direction spring");
-        assertUnit(braked);
-    }
-
-    @Test
-    void mouseRatesAreAnimationFeedbackNotASecondSteeringIntegration() {
+    void settlingOnlyRelaxesAnimationFeedbackAndNeverTurnsOrLevelsTheGlider() {
         ZeroGravityOrientation.Pose banked = ElytraFlightOrientation.steer(FORWARD, 10.0, 8.0);
+        assertEquals(0.0F, banked.wy(), 1.0E-6F,
+                "mouse steering must not leave a keyboard-style yaw rate");
         ZeroGravityOrientation.Pose held = banked;
         for (int tick = 0; tick < 40; tick++) {
-            held = ElytraFlightOrientation.stepYaw(held, 0.0, DAMPING, MAX_SPEED, true);
+            held = ElytraFlightOrientation.settleAnimation(held);
+            assertUnit(held);
         }
 
         assertOrientationEquals(banked, held, 1.0E-4F);
         assertEquals(0.0F, held.wy(), 1.0E-6F);
-        assertTrue(Math.abs(held.wx()) < 0.001F && Math.abs(held.wz()) < 0.001F);
+        assertTrue(Math.abs(held.wx()) < 0.001F && Math.abs(held.wz()) < 0.001F,
+                "animation rates should settle without rotating the attitude");
+        assertVectorEquals(rotate(banked, 1.0, 0.0, 0.0),
+                rotate(held, 1.0, 0.0, 0.0), 1.0E-5);
     }
 
     @Test
@@ -100,10 +62,12 @@ class ElytraFlightOrientationTest {
                 FORWARD, Double.NaN, Double.POSITIVE_INFINITY);
         assertPoseEquals(FORWARD, badMouse, 1.0E-5F);
 
-        ZeroGravityOrientation.Pose badKeys = ElytraFlightOrientation.stepYaw(
-                FORWARD, Double.NaN, Double.NaN, Double.NaN, true);
-        assertPoseEquals(FORWARD, badKeys, 1.0E-5F);
-        assertFinite(badKeys);
+        ZeroGravityOrientation.Pose hugeMouse = ElytraFlightOrientation.steer(
+                FORWARD, Double.MAX_VALUE, -Double.MAX_VALUE);
+        assertFinite(hugeMouse);
+        assertUnit(hugeMouse);
+        assertTrue(hugeMouse.wx() <= 12.0F && hugeMouse.wz() >= -12.0F,
+                "animation rates stay bounded for extreme finite input");
     }
 
     @Test

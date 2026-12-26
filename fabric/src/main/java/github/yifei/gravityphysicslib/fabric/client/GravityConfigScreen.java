@@ -43,8 +43,10 @@ public final class GravityConfigScreen extends Screen {
     private static final int MAX_CONTENT_WIDTH = 420;
     private static final int ROW_HEIGHT = 22;
     private static final int ROW_GAP = 2;
-    private static final int SLIDER_HEIGHT = 28;
-    private static final int SLIDER_GAP = 4;
+    // Keep the tuning sliders above the transient notice area (top at height - 47
+    // for a single line) even at the compact 427 x 240 layout.
+    private static final int SLIDER_HEIGHT = 27;
+    private static final int SLIDER_GAP = 2;
     private static final long NOTICE_DURATION_MS = 4500L;
     private static final int NOTICE_ACCENT_INFO = 0xFF2DD4BF;
     private static final int NOTICE_TEXT_INFO = 0xFFCCFBF1;
@@ -183,6 +185,9 @@ public final class GravityConfigScreen extends Screen {
                     value -> this.data.zeroGravityMobAggroRange = value,
                     this::showInfoNotice));
         } else {
+            y = this.addToggle(x, y, width, "gravityphysicslib.config.chunk_skip",
+                    this.data.chunkSkipEnabled,
+                    value -> this.data.chunkSkipEnabled = value);
             this.addRenderableWidget(new ValueSlider(x, y, width, SLIDER_HEIGHT,
                     this.font, "gravityphysicslib.config.thrust",
                     this.data.zeroGravityThrust, 0.0, 1.0, "%.2f",

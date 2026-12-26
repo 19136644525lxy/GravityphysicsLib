@@ -1,7 +1,6 @@
 package github.yifei.gravityphysicslib.client;
 
 import dev.architectury.networking.NetworkManager;
-import github.yifei.gravityphysicslib.config.GravityConfig;
 import github.yifei.gravityphysicslib.internal.ElytraFlightOrientation;
 import github.yifei.gravityphysicslib.internal.GravityManager;
 import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
@@ -12,10 +11,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 /**
- * Opt-in client-side flight-stick attitude for elytra gliding. The local
- * player owns the quaternion; it is streamed through the same validated
- * orientation channel as zero-gravity poses and rendered with a short
- * frame-time visual smoothing pass so mouse events never make the view snap.
+ * Opt-in client-side mouse attitude for elytra gliding. Horizontal mouse
+ * movement banks the wings and vertical movement pitches around the banked
+ * local right axis; no keyboard key changes the attitude. The local player
+ * owns the quaternion, streams it through the validated orientation channel
+ * and renders it with short frame-time smoothing so the view never snaps.
  */
 public final class ClientElytraRoll {
     public static final ClientElytraRoll INSTANCE = new ClientElytraRoll();
@@ -68,15 +68,9 @@ public final class ClientElytraRoll {
             return;
         }
         ensure(player);
-        GravityConfig.Settings settings = GravityConfig.get();
-        double yawInput = 0.0;
-        if (player.input != null && player.input.keyPresses != null) {
-            yawInput = (player.input.keyPresses.right() ? 1.0 : 0.0)
-                    - (player.input.keyPresses.left() ? 1.0 : 0.0);
-        }
-        pose = ElytraFlightOrientation.stepYaw(pose, yawInput,
-                settings.zeroGravitySpinDamping(), settings.zeroGravitySpinMaxSpeed(),
-                settings.zeroGravityPlayerSelfStabilize());
+        // Only the visual inertia eases here. Keyboard movement never feeds
+        // this controller, so A/D cannot rotate or continuously spin the wings.
+        pose = ElytraFlightOrientation.settleAnimation(pose);
         applyEntityRotation(player);
         if (NetworkManager.canServerReceive(GravityOrientationPayload.TYPE)) {
             NetworkManager.sendToServer(GravityOrientationPayload.of(pose));

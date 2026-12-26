@@ -331,6 +331,7 @@ class GravityConfigTest {
         copy.zeroGravityTumbling = false;
         copy.zeroGravityCameraRoll = true;
         copy.elytraRollEnabled = true;
+        copy.chunkSkipEnabled = false;
         copy.zeroGravityThrust = 0.33;
         copy.zeroGravityMobAggroRange = 48.0;
         copy.zeroGravityMobPathfinding = false;
@@ -347,6 +348,7 @@ class GravityConfigTest {
         assertFalse(applied.zeroGravityTumbling());
         assertTrue(applied.zeroGravityCameraRoll());
         assertTrue(applied.elytraRollEnabled());
+        assertFalse(applied.chunkSkipEnabled());
         assertEquals(0.33, applied.zeroGravityThrust());
         assertEquals(48.0, applied.zeroGravityMobAggroRange());
         assertFalse(applied.zeroGravityMobPathfinding());
@@ -360,6 +362,7 @@ class GravityConfigTest {
         assertTrue(saved.contains("\"zeroGravityTumbling\": false"));
         assertTrue(saved.contains("\"zeroGravityCameraRoll\": true"));
         assertTrue(saved.contains("\"elytraRollEnabled\": true"));
+        assertTrue(saved.contains("\"chunkSkipEnabled\": false"));
         assertTrue(saved.contains("\"zeroGravityMobAggroRange\": 48.0"));
         assertTrue(saved.contains("\"zeroGravityPlayerSelfStabilize\": true"));
         assertTrue(saved.contains("\"zeroGravitySpinDamping\": 0.99"));
@@ -387,6 +390,7 @@ class GravityConfigTest {
         data.zeroGravityMobAggro = false;
         data.zeroGravityMobPathfinding = false;
         data.zeroGravityMobAggroRange = 48.0;
+        data.chunkSkipEnabled = false;
         data.zeroGravityThrust = 0.33;
         data.zeroGravityLift = 0.4;
         data.zeroGravitySpinDamping = 0.6;
@@ -404,7 +408,7 @@ class GravityConfigTest {
 
         assertEquals(List.of("tumbling", "camera_roll", "elytra_roll", "self_stabilize", "unlimited_look",
                 "mob_wander", "mob_aggro", "mob_pathfinding", "aggro_range",
-                "thrust", "lift", "spin_damping", "spin_max_speed"), changed);
+                "chunk_skip", "thrust", "lift", "spin_damping", "spin_max_speed"), changed);
         assertTrue(data.zeroGravityTumbling);
         assertFalse(data.zeroGravityCameraRoll);
         assertFalse(data.elytraRollEnabled);
@@ -414,6 +418,7 @@ class GravityConfigTest {
         assertTrue(data.zeroGravityMobAggro);
         assertTrue(data.zeroGravityMobPathfinding);
         assertEquals(24.0, data.zeroGravityMobAggroRange);
+        assertTrue(data.chunkSkipEnabled);
         assertEquals(0.05, data.zeroGravityThrust);
         assertEquals(0.05, data.zeroGravityLift);
         assertEquals(0.85, data.zeroGravitySpinDamping);
@@ -433,9 +438,12 @@ class GravityConfigTest {
         GravityConfig.Settings saved = GravityConfig.applyData(data);
         assertFalse(saved.zeroGravityCameraRoll());
         assertFalse(saved.elytraRollEnabled());
+        assertTrue(saved.chunkSkipEnabled());
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
                 .contains("\"zeroGravityCameraRoll\": false"));
         assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
                 .contains("\"elytraRollEnabled\": false"));
+        assertTrue(Files.readString(configDir.resolve("gravityphysicslib.json"))
+                .contains("\"chunkSkipEnabled\": true"));
     }
 }
