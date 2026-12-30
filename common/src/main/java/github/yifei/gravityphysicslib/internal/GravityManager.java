@@ -81,10 +81,8 @@ public final class GravityManager implements GravityService {
     private static final int STEERING_CACHE_TICKS = 4;
     private static final int STEERING_BLOCKED_CACHE_TICKS = 2;
     private static final double STEERING_CACHE_DOT = 0.95;
-    private static final int PATH_RECOMPUTE_TICKS = 10;
     private static final int PATH_MAX_NODES = 256;
     private static final int PATH_MAX_DISTANCE = 48;
-    private static final int MAX_PATHS_PER_TICK = 8;
     private static final int AGGRO_THROTTLE_TICKS = 10;
     // addTicketWithRadius uses level = FULL(33) - radius. Radius 2 therefore
     // gives level 31 (ENTITY_TICKING) at the player's chunk and a local 5x5
@@ -114,6 +112,7 @@ public final class GravityManager implements GravityService {
     /** Subset of synced players whose pose belongs to opt-in elytra banking. */
     private final Set<UUID> elytraSynced = new HashSet<>();
     private final Map<UUID, PathPlan> pathPlans = new HashMap<>();
+    private final ZeroGravityMobPathBudget pathBudget = new ZeroGravityMobPathBudget();
     private final Map<Level, String> dimensionKeys = new IdentityHashMap<>();
     private MinecraftServer cachedDataServer;
     private GravityWorldData cachedWorldData;
@@ -124,7 +123,6 @@ public final class GravityManager implements GravityService {
     private volatile GravityState configFallback = fallbackState(GravityConfig.get());
     private int scanTimer;
     private int syncTimer;
-    private int pathsThisTick;
     private boolean clientSyncDirty;
     private volatile ClientLookHandler clientLookHandler;
     private final Random shuffleRandom = new Random();
@@ -667,7 +665,7 @@ public final class GravityManager implements GravityService {
     public void onServerTick(MinecraftServer server) {
         GravityConfig.Settings settings = GravityConfig.get();
         tickShuffle(server);
-        pathsThisTick = 0;
+        pathBudget.beginTick();
         for (ServerLevel level : server.getAllLevels()) {
             for (ServerPlayer player : level.players()) {
                 tickTransit(player, settings);
@@ -1280,9 +1278,9 @@ public final class GravityManager implements GravityService {
 
     /**
      * Applies a pose streamed by the owning client. Only eligible zero-gravity
-     * players in a server world are accepted; a pose whose quaternion is valid
-     * replaces the previous one and marks the state for an immediate broadcast
-     * to other clients.
+     * or opt-in elytra players in a server world are accepted. An identical
+     * keepalive snapshot for the same controller does not dirty the global
+     * broadcast; a real change replaces the stored pose and schedules one.
      */
     public void applyClientOrientation(Player player, GravityOrientationPayload payload) {
         if (!(player instanceof ServerPlayer serverPlayer) || payload == null) {
@@ -1294,8 +1292,15 @@ public final class GravityManager implements GravityService {
         if (!zeroGravity && !elytraFlight) {
             return;
         }
+        ZeroGravityOrientation.Pose incoming = payload.toPose();
         UUID uuid = serverPlayer.getUUID();
-        playerPoses.put(uuid, payload.toPose());
+        ZeroGravityOrientation.Pose previous = playerPoses.get(uuid);
+        boolean sameController = elytraSynced.contains(uuid) == !zeroGravity;
+        if (previous != null && previous.equals(incoming)
+                && orientationSynced.contains(uuid) && sameController) {
+            return;
+        }
+        playerPoses.put(uuid, incoming);
         orientationSynced.add(uuid);
         if (zeroGravity) {
             elytraSynced.remove(uuid);
@@ -1316,8 +1321,10 @@ public final class GravityManager implements GravityService {
         double range = settings.zeroGravityMobAggroRange();
         double bestSqr = range * range;
         LivingEntity best = null;
-        for (ServerPlayer player : level.getPlayers(player -> player.isAlive()
-                && !player.isSpectator() && mob.canAttack(player))) {
+        for (ServerPlayer player : level.players()) {
+            if (!player.isAlive() || player.isSpectator() || !mob.canAttack(player)) {
+                continue;
+            }
             double distanceSqr = mob.distanceToSqr(player);
             if (distanceSqr <= bestSqr) {
                 bestSqr = distanceSqr;
@@ -1351,17 +1358,14 @@ public final class GravityManager implements GravityService {
         UUID uuid = mob.getUUID();
         int now = mob.tickCount;
         PathPlan plan = pathPlans.get(uuid);
-        boolean stale = plan == null || plan.owner() != mob
-                || plan.targetId() != target.getUUID()
-                || now >= plan.expiresAtTick()
-                || Math.abs(plan.goalX() - targetX) > 1.0
-                || Math.abs(plan.goalY() - targetY) > 1.0
-                || Math.abs(plan.goalZ() - targetZ) > 1.0;
-        if (stale) {
-            if (pathsThisTick >= MAX_PATHS_PER_TICK) {
+        UUID targetId = target.getUUID();
+        boolean sameOwnerAndTarget = plan != null && plan.owner() == mob
+                && plan.targetId().equals(targetId);
+        int ageTicks = sameOwnerAndTarget ? now - plan.createdAtTick() : 0;
+        if (!ZeroGravityMobPathBudget.isPlanFresh(sameOwnerAndTarget, ageTicks)) {
+            if (!pathBudget.tryAcquireSearch()) {
                 return null;
             }
-            pathsThisTick++;
             Level level = mob.level();
             List<ZeroGravityPathfinder.Cell> cells = ZeroGravityPathfinder.find(
                     Mth.floor(fromX), Mth.floor(fromY), Mth.floor(fromZ),
@@ -1374,8 +1378,7 @@ public final class GravityManager implements GravityService {
                         return level.getBlockState(pos)
                                 .getCollisionShape(level, pos).isEmpty();
                     });
-            plan = new PathPlan(mob, target.getUUID(), now + PATH_RECOMPUTE_TICKS,
-                    targetX, targetY, targetZ, List.copyOf(cells));
+            plan = new PathPlan(mob, targetId, now, List.copyOf(cells));
             pathPlans.put(uuid, plan);
         }
         for (ZeroGravityPathfinder.Cell cell : plan.cells()) {
@@ -2098,8 +2101,7 @@ public final class GravityManager implements GravityService {
     private record RenderPose(float x, float y, float z, float w, long updatedAtNanos) {
     }
 
-    private record PathPlan(Entity owner, UUID targetId, int expiresAtTick,
-                            double goalX, double goalY, double goalZ,
+    private record PathPlan(Entity owner, UUID targetId, int createdAtTick,
                             List<ZeroGravityPathfinder.Cell> cells) {
     }
 

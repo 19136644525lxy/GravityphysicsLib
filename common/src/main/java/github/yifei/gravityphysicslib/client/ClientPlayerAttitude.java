@@ -3,6 +3,7 @@ package github.yifei.gravityphysicslib.client;
 import dev.architectury.networking.NetworkManager;
 import github.yifei.gravityphysicslib.config.GravityConfig;
 import github.yifei.gravityphysicslib.internal.GravityManager;
+import github.yifei.gravityphysicslib.internal.OrientationStreamGate;
 import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
 import github.yifei.gravityphysicslib.network.GravityOrientationPayload;
 import net.minecraft.client.Minecraft;
@@ -14,8 +15,9 @@ import net.minecraft.world.entity.player.Player;
  * Client-side owner of the local zero-gravity player's full 3D body attitude.
  * Mouse look rotates the body around its local axes, strafing adds roll, and
  * the resulting quaternion is shared by the model renderer and first-person
- * camera without waiting for a server round trip. The same pose is streamed to
- * the server every tick so other players see the identical orientation.
+ * camera without waiting for a server round trip. Meaningful pose changes are
+ * streamed to the server with a low-frequency keepalive so other players see
+ * the same orientation without steady clients sending every tick.
  */
 public final class ClientPlayerAttitude implements GravityManager.ClientLookHandler {
     public static final ClientPlayerAttitude INSTANCE = new ClientPlayerAttitude();
@@ -25,6 +27,7 @@ public final class ClientPlayerAttitude implements GravityManager.ClientLookHand
     private ZeroGravityOrientation.Pose pose;
     private ZeroGravityOrientation.Pose visualPose;
     private long lastVisualNanos;
+    private final OrientationStreamGate orientationStream = new OrientationStreamGate();
 
     private ClientPlayerAttitude() {
     }
@@ -47,6 +50,7 @@ public final class ClientPlayerAttitude implements GravityManager.ClientLookHand
             pose = ZeroGravityOrientation.viewPose(player.getXRot(), player.getYRot());
             visualPose = pose;
             lastVisualNanos = 0L;
+            orientationStream.reset();
         }
     }
 
@@ -91,9 +95,7 @@ public final class ClientPlayerAttitude implements GravityManager.ClientLookHand
                 settings.zeroGravitySpinDamping(), settings.zeroGravitySpinMaxSpeed(),
                 settings.zeroGravityPlayerSelfStabilize());
         applyEntityRotation(player);
-        if (NetworkManager.canServerReceive(GravityOrientationPayload.TYPE)) {
-            NetworkManager.sendToServer(GravityOrientationPayload.of(pose));
-        }
+        sendOrientationIfNeeded();
     }
 
     /**
@@ -133,10 +135,21 @@ public final class ClientPlayerAttitude implements GravityManager.ClientLookHand
         player.xRotO = pitch;
     }
 
+    private void sendOrientationIfNeeded() {
+        if (!NetworkManager.canServerReceive(GravityOrientationPayload.TYPE)) {
+            return;
+        }
+        ZeroGravityOrientation.Pose outgoing = orientationStream.poll(pose);
+        if (outgoing != null) {
+            NetworkManager.sendToServer(GravityOrientationPayload.of(outgoing));
+        }
+    }
+
     private void reset() {
         tracked = null;
         pose = null;
         visualPose = null;
         lastVisualNanos = 0L;
+        orientationStream.reset();
     }
 }

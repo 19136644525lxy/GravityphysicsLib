@@ -3,6 +3,7 @@ package github.yifei.gravityphysicslib.client;
 import dev.architectury.networking.NetworkManager;
 import github.yifei.gravityphysicslib.internal.ElytraFlightOrientation;
 import github.yifei.gravityphysicslib.internal.GravityManager;
+import github.yifei.gravityphysicslib.internal.OrientationStreamGate;
 import github.yifei.gravityphysicslib.internal.ZeroGravityOrientation;
 import github.yifei.gravityphysicslib.network.GravityOrientationPayload;
 import net.minecraft.client.Minecraft;
@@ -14,8 +15,9 @@ import net.minecraft.world.entity.player.Player;
  * Opt-in client-side mouse attitude for elytra gliding. Horizontal mouse
  * movement banks the wings and vertical movement pitches around the banked
  * local right axis; no keyboard key changes the attitude. The local player
- * owns the quaternion, streams it through the validated orientation channel
- * and renders it with short frame-time smoothing so the view never snaps.
+ * owns the quaternion, streams meaningful changes (with a low-frequency
+ * keepalive) through the validated orientation channel and renders it with
+ * short frame-time smoothing so the view never snaps.
  */
 public final class ClientElytraRoll {
     public static final ClientElytraRoll INSTANCE = new ClientElytraRoll();
@@ -25,6 +27,7 @@ public final class ClientElytraRoll {
     private ZeroGravityOrientation.Pose pose;
     private ZeroGravityOrientation.Pose visualPose;
     private long lastVisualNanos;
+    private final OrientationStreamGate orientationStream = new OrientationStreamGate();
 
     private ClientElytraRoll() {
     }
@@ -39,6 +42,7 @@ public final class ClientElytraRoll {
             pose = ZeroGravityOrientation.viewPose(player.getXRot(), player.getYRot());
             visualPose = pose;
             lastVisualNanos = 0L;
+            orientationStream.reset();
         }
     }
 
@@ -72,9 +76,7 @@ public final class ClientElytraRoll {
         // this controller, so A/D cannot rotate or continuously spin the wings.
         pose = ElytraFlightOrientation.settleAnimation(pose);
         applyEntityRotation(player);
-        if (NetworkManager.canServerReceive(GravityOrientationPayload.TYPE)) {
-            NetworkManager.sendToServer(GravityOrientationPayload.of(pose));
-        }
+        sendOrientationIfNeeded();
     }
 
     /**
@@ -115,10 +117,21 @@ public final class ClientElytraRoll {
         player.xRotO = pitch;
     }
 
+    private void sendOrientationIfNeeded() {
+        if (!NetworkManager.canServerReceive(GravityOrientationPayload.TYPE)) {
+            return;
+        }
+        ZeroGravityOrientation.Pose outgoing = orientationStream.poll(pose);
+        if (outgoing != null) {
+            NetworkManager.sendToServer(GravityOrientationPayload.of(outgoing));
+        }
+    }
+
     private void reset() {
         tracked = null;
         pose = null;
         visualPose = null;
         lastVisualNanos = 0L;
+        orientationStream.reset();
     }
 }
